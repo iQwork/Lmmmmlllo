@@ -105,3 +105,66 @@ export function makeOrderNumber(): string {
   const rand = Math.random().toString(36).toUpperCase().slice(2, 6);
   return `AT-${ts}-${rand}`;
 }
+
+export function generateSafeSlug(raw: string): string {
+  const ascii = raw
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  if (ascii.length >= 2) {
+    return ascii;
+  }
+  const rand = Math.random().toString(36).slice(2, 7);
+  const ts = Date.now().toString(36).slice(-4);
+  return `cat-${ts}-${rand}`;
+}
+
+export function formatAdminError(err: unknown, fallback: string): string {
+  if (!err) return fallback;
+  const raw = err instanceof Error ? err.message : String(err);
+
+  // Check Zod errors array
+  if (raw.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed[0]?.message) {
+        return String(parsed[0].message);
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // Check structured FirestoreErrorInfo JSON
+  if (raw.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string; path?: string };
+      const inner = String(parsed.error ?? '').toLowerCase();
+      if (inner.includes('quota')) {
+        return 'تم تجاوز الحد اليومي المجاني لقاعدة البيانات. سيتم إعادة تعيين الحد غداً.';
+      }
+      if (inner.includes('offline')) {
+        return 'لا يوجد اتصال بقاعدة البيانات حالياً. تحقق من الإنترنت وحاول مجدداً.';
+      }
+      if (inner.includes('permission') || inner.includes('insufficient')) {
+        return `رفضت قواعد أمان Firebase العملية (${parsed.path ?? ''}). تأكد من أنك مسجل الدخول بحساب المدير الموثّق وأن جميع الحقول صحيحة.`;
+      }
+      if (parsed.error) {
+        return `${fallback} (${parsed.error})`;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  const lower = raw.toLowerCase();
+  if (lower.includes('quota')) {
+    return 'تم تجاوز الحد اليومي المجاني لقاعدة البيانات.';
+  }
+  if (lower.includes('permission') || lower.includes('insufficient')) {
+    return 'رفضت قواعد أمان Firebase العملية. تأكد من صلاحيات المدير وصحة الحقول.';
+  }
+  return raw.length > 0 && raw.length < 180 ? raw : fallback;
+}

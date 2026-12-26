@@ -1,4 +1,8 @@
 import type { Timestamp } from 'firebase/firestore';
+import heroPerfumeImg from '../assets/images/hero_perfume_showcase_1798262738781.jpg';
+import storyOudImg from '../assets/images/story_oud_atelier_1798262740177.jpg';
+import studioMuskImg from '../assets/images/studio_perfume_musk_1798262742113.jpg';
+import studioOudImg from '../assets/images/studio_perfume_oud_1798262742010.jpg';
 
 export type ConcentrationType =
   | 'Eau de Parfum'
@@ -56,16 +60,27 @@ export interface StudioImageAsset {
 export const HERO_IMAGE_URL = '/src/assets/images/hero_perfume_showcase_1798262738781.jpg';
 export const STORY_IMAGE_URL = '/src/assets/images/story_oud_atelier_1798262740177.jpg';
 
+const BUNDLED_IMAGE_MAP: Record<string, string> = {
+  '/src/assets/images/hero_perfume_showcase_1798262738781.jpg': heroPerfumeImg,
+  '/src/assets/images/story_oud_atelier_1798262740177.jpg': storyOudImg,
+  '/src/assets/images/studio_perfume_oud_1798262742010.jpg': studioOudImg,
+  '/src/assets/images/studio_perfume_musk_1798262742113.jpg': studioMuskImg,
+};
+
+/**
+ * Resolves canonical Firestore image paths (/src/assets/images/...) to Vite-bundled
+ * relative URLs so images load reliably on root domains and any GitHub Pages subpath.
+ */
+export function resolveImageUrl(url?: string): string {
+  if (!url) return '';
+  return BUNDLED_IMAGE_MAP[url] ?? url;
+}
+
 export const STUDIO_IMAGE_GALLERY: StudioImageAsset[] = [
   {
     id: 'oud-amber',
     label: 'زجاجة عود وعنبر',
     url: '/src/assets/images/studio_perfume_oud_1798262742010.jpg',
-  },
-  {
-    id: 'floral-crystal',
-    label: 'زجاجة كريستال زهري',
-    url: '/src/assets/images/studio_perfume_floral_1798262739775.jpg',
   },
   {
     id: 'musk-ivory',

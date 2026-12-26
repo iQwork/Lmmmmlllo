@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, Plus, Star, Trash2 } from 'lucide-react';
 import { updateProductImagesAdmin } from '../../lib/firestoreService';
-import { isSafeImageUrl } from '../../lib/validators';
+import { formatAdminError, isSafeImageUrl } from '../../lib/validators';
 import { type Product, STUDIO_IMAGE_GALLERY } from '../../types/store';
 import { SafeImage } from '../SafeImage';
 
@@ -17,6 +17,14 @@ export function AdminImages({ products, onRefresh }: AdminImagesProps) {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!selectedProductId && products[0]) {
+      setSelectedProductId(products[0].id);
+    } else if (selectedProductId && products.length > 0 && !products.some((p) => p.id === selectedProductId)) {
+      setSelectedProductId(products[0].id);
+    }
+  }, [products, selectedProductId]);
+
   const selectedProduct =
     products.find((p) => p.id === selectedProductId) ?? products[0] ?? null;
 
@@ -29,8 +37,8 @@ export function AdminImages({ products, onRefresh }: AdminImagesProps) {
       await updateProductImagesAdmin(selectedProduct.id, nextImages);
       await onRefresh();
       setSuccess(message);
-    } catch {
-      setError('تعذر تحديث صور المنتج. يرجى التحقق من الروابط وإعادة المحاولة.');
+    } catch (err) {
+      setError(formatAdminError(err, 'تعذر تحديث صور المنتج. يرجى التحقق من الروابط وإعادة المحاولة.'));
     } finally {
       setSaving(false);
     }

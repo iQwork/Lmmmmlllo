@@ -19,6 +19,7 @@ import {
   fetchAllProductsAdmin,
   fetchStoreSettings,
 } from '../../lib/firestoreService';
+import { formatAdminError } from '../../lib/validators';
 import {
   type Category,
   type Order,
@@ -67,18 +68,27 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
     setLoadingData(true);
     setLoadError(null);
     try {
-      const [s, c, p, o] = await Promise.all([
+      const [sRes, cRes, pRes, oRes] = await Promise.allSettled([
         fetchStoreSettings(),
         fetchAllCategoriesAdmin(),
         fetchAllProductsAdmin(),
         fetchAllOrdersAdmin(),
       ]);
-      setSettings(s);
-      setCategories(c);
-      setProducts(p);
-      setOrders(o);
-    } catch {
-      setLoadError('تعذر جلب البيانات من Firestore. تحقق من صلاحيات الحساب وقواعد الأمان.');
+
+      if (sRes.status === 'fulfilled') setSettings(sRes.value);
+      if (cRes.status === 'fulfilled') setCategories(cRes.value);
+      if (pRes.status === 'fulfilled') setProducts(pRes.value);
+      if (oRes.status === 'fulfilled') setOrders(oRes.value);
+
+      const firstErr = [cRes, pRes, oRes, sRes].find((r) => r.status === 'rejected');
+      if (firstErr && firstErr.status === 'rejected') {
+        setLoadError(
+          formatAdminError(
+            firstErr.reason,
+            'تعذر جلب بعض البيانات من Firestore. تحقق من صلاحيات الحساب وقواعد الأمان.'
+          )
+        );
+      }
     } finally {
       setLoadingData(false);
     }

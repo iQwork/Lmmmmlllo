@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
 import { deleteCategoryAdmin, saveCategoryAdmin } from '../../lib/firestoreService';
+import { formatAdminError, generateSafeSlug, isSafeImageUrl } from '../../lib/validators';
 import { type Category, STUDIO_IMAGE_GALLERY } from '../../types/store';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { SafeImage } from '../SafeImage';
@@ -8,15 +9,6 @@ import { SafeImage } from '../SafeImage';
 interface AdminCategoriesProps {
   categories: Category[];
   onRefresh: () => Promise<void>;
-}
-
-function makeSlugFallback(input: string): string {
-  const cleaned = input
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return cleaned || `cat-${Date.now().toString(36).slice(-5)}`;
 }
 
 export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps) {
@@ -28,7 +20,7 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
-  const [sortOrder, setSortOrder] = useState(1);
+  const [sortOrderInput, setSortOrderInput] = useState('1');
   const [isActive, setIsActive] = useState(true);
 
   const [saving, setSaving] = useState(false);
@@ -41,7 +33,7 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
     setSlug('');
     setDescription('');
     setImageUrl('');
-    setSortOrder(categories.length + 1);
+    setSortOrderInput(String(categories.length + 1));
     setIsActive(true);
     setError(null);
     setModalOpen(true);
@@ -53,7 +45,7 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
     setSlug(cat.slug);
     setDescription(cat.description);
     setImageUrl(cat.imageUrl);
-    setSortOrder(cat.sortOrder);
+    setSortOrderInput(String(cat.sortOrder));
     setIsActive(cat.isActive);
     setError(null);
     setModalOpen(true);
@@ -62,15 +54,30 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError('يرجى إدخال اسم التصنيف.');
+      return;
+    }
+
+    if (imageUrl.trim() && !isSafeImageUrl(imageUrl.trim())) {
+      setError('رابط الصورة يجب أن يبدأ بـ https:// أو يكون من مكتبة الاستوديو.');
+      return;
+    }
+
+    const safeSlug = generateSafeSlug(slug.trim() || trimmedName);
+    const sortNum = Math.max(0, Math.min(9999, Number(sortOrderInput) || 0));
+
     setSaving(true);
     try {
       await saveCategoryAdmin(
         {
-          name,
-          slug: slug.trim() || makeSlugFallback(name),
-          description,
-          imageUrl,
-          sortOrder: Number(sortOrder) || 0,
+          name: trimmedName,
+          slug: safeSlug,
+          description: description.trim(),
+          imageUrl: imageUrl.trim(),
+          sortOrder: sortNum,
           isActive,
         },
         editing?.id
@@ -78,17 +85,7 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
       await onRefresh();
       setModalOpen(false);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('Zod') || msg.startsWith('[')) {
-        try {
-          const parsed = JSON.parse(msg);
-          setError(parsed[0]?.message || 'يرجى التحقق من البيانات المدخلة.');
-        } catch {
-          setError('يرجى التحقق من البيانات المدخلة.');
-        }
-      } else {
-        setError('تعذر حفظ التصنيف. تحقق من صلاحيات المدير وصحة الحقول.');
-      }
+      setError(formatAdminError(err, 'تعذر حفظ التصنيف. تحقق من صلاحيات المدير وصحة الحقول.'));
     } finally {
       setSaving(false);
     }
@@ -129,7 +126,7 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
         <div className="bg-white border border-[#E4E0D8] py-16 px-6 text-center">
           <h3 className="font-display text-2xl text-[#1A1917] mb-2">لا توجد تصنيفات بعد</h3>
           <p className="text-sm text-[#615D55] mb-6 max-w-sm mx-auto">
-            ابدأ بإضافة تصنيف واحد على الأقل (مثل: عطور العود، العطور الزهرية، المسك) قبل إضافة المنتجات.
+            أضف تصنيفاتك (مثل: عطور العود، العطور الزهرية، المسك) — ويمكنك إنشاؤها أيضاً مباشرة عند إضافة أي عطر.
           </p>
           <button
             type="button"
@@ -222,13 +219,14 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
+                aria-label="إغلاق"
                 className="p-1.5 text-[#615D55] hover:text-[#1A1917]"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="p-6 space-y-4">
+            <form noValidate onSubmit={handleSave} className="p-6 space-y-4">
               {error && (
                 <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
                   {error}
@@ -241,7 +239,6 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
                 </label>
                 <input
                   type="text"
-                  required
                   maxLength={60}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -253,13 +250,11 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-[#423F39] mb-1.5">
-                    المعرف المختصر (إنجليزي) *
+                    المعرف المختصر (اختياري — يُولَّد تلقائياً)
                   </label>
                   <input
                     type="text"
-                    required
                     maxLength={60}
-                    pattern="[a-zA-Z0-9_-]+"
                     value={slug}
                     onChange={(e) => setSlug(e.target.value)}
                     className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm font-mono"
@@ -275,8 +270,8 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
                     type="number"
                     min={0}
                     max={9999}
-                    value={sortOrder}
-                    onChange={(e) => setSortOrder(Number(e.target.value))}
+                    value={sortOrderInput}
+                    onChange={(e) => setSortOrderInput(e.target.value)}
                     className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm tabular-nums"
                   />
                 </div>
@@ -295,30 +290,32 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
 
               <div>
                 <label className="block text-xs font-medium text-[#423F39] mb-1.5">
-                  رابط صورة التصنيف (HTTPS أو من صور الاستوديو)
+                  صورة التصنيف (اختياري)
                 </label>
                 <input
-                  type="text"
+                  type="url"
                   maxLength={500}
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
-                  className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-xs font-mono mb-2"
+                  className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-xs font-mono mb-3"
                   placeholder="https://..."
                   dir="ltr"
                 />
-                <div className="flex flex-wrap gap-2">
-                  {STUDIO_IMAGE_GALLERY.slice(0, 3).map((asset) => (
+                <div className="grid grid-cols-4 gap-2">
+                  {STUDIO_IMAGE_GALLERY.map((asset) => (
                     <button
                       key={asset.id}
                       type="button"
                       onClick={() => setImageUrl(asset.url)}
-                      className={`text-[11px] px-2.5 py-1 border transition-colors ${
+                      className={`border overflow-hidden transition-colors ${
                         imageUrl === asset.url
-                          ? 'border-[#121211] bg-[#121211] text-white'
-                          : 'border-[#E4E0D8] text-[#423F39] hover:bg-[#F1EFEA]'
+                          ? 'border-[#121211]'
+                          : 'border-[#E4E0D8] hover:border-[#121211]/60'
                       }`}
                     >
-                      {asset.label}
+                      <div className="aspect-square overflow-hidden">
+                        <SafeImage src={asset.url} alt={asset.label} className="w-full h-full object-cover" />
+                      </div>
                     </button>
                   ))}
                 </div>

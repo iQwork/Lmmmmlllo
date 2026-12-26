@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { HERO_IMAGE_URL } from '../../types/store';
+import { HERO_IMAGE_URL, resolveImageUrl } from '../../types/store';
 
 interface HeroProps {
   storeName: string;
@@ -13,7 +13,7 @@ export function Hero({ storeName }: HeroProps) {
       className="relative w-full h-[76vh] min-h-[500px] max-h-[760px] bg-[#121211] overflow-hidden"
     >
       <img
-        src={HERO_IMAGE_URL}
+        src={resolveImageUrl(HERO_IMAGE_URL)}
         alt={`زجاجة عطر فاخرة من ${storeName}`}
         className="absolute inset-0 w-full h-full object-cover object-center"
         referrerPolicy="no-referrer"
