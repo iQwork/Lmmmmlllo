@@ -99,11 +99,77 @@
         "updatedAt"
       ]
     },
-    "Category": {
-      "title": "Category",
-      "description": "Fragrance collection category displayed in storefront filters and catalog.",
+    "Section": {
+      "title": "Section",
+      "description": "Top-level store section/department grouping related fragrance categories.",
       "type": "object",
       "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Arabic section name (e.g., العطور الرجالية)."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "URL-safe identifier."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional editorial description of the section."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Cover image URL or local studio asset path."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Numeric display order."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Visibility flag for public storefront."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "slug",
+        "description",
+        "imageUrl",
+        "sortOrder",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Fragrance collection category optionally belonging to a Section.",
+      "type": "object",
+      "properties": {
+        "sectionId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional parent Section document ID."
+        },
+        "sectionName": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Optional denormalized parent Section name."
+        },
         "name": {
           "type": "string",
           "minLength": 1,
@@ -554,9 +620,13 @@
       "schema": { "$ref": "#/entities/StoreSettings" },
       "description": "Public storefront configuration managed by admins."
     },
+    "/sections/{sectionId}": {
+      "schema": { "$ref": "#/entities/Section" },
+      "description": "Top-level store sections; public reads restricted to active entries."
+    },
     "/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/Category" },
-      "description": "Perfume categories; public reads restricted to active entries."
+      "description": "Perfume categories optionally grouped under sections; public reads restricted to active entries."
     },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },

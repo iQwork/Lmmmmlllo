@@ -94,13 +94,34 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidCategory(data) {
+    function isValidSection(data) {
       return data.keys().hasAll([
           'name', 'slug', 'description', 'imageUrl', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'name', 'slug', 'description', 'imageUrl', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'
         ])
+        && isBoundedString(data.name, 1, 60)
+        && isBoundedString(data.slug, 1, 60)
+        && data.slug.matches('^[a-zA-Z0-9_\\-]+$')
+        && isBoundedString(data.description, 0, 300)
+        && isValidImagePath(data.imageUrl)
+        && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 9999
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll([
+          'name', 'slug', 'description', 'imageUrl', 'sortOrder', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sectionId', 'sectionName', 'name', 'slug', 'description', 'imageUrl',
+          'sortOrder', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && (!('sectionId' in data) || data.sectionId == '' || isValidId(data.sectionId))
+        && (!('sectionName' in data) || isBoundedString(data.sectionName, 0, 60))
         && isBoundedString(data.name, 1, 60)
         && isBoundedString(data.slug, 1, 60)
         && data.slug.matches('^[a-zA-Z0-9_\\-]+$')
@@ -308,6 +329,28 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // /sections/{sectionId}
+    match /sections/{sectionId} {
+      allow get: if isValidId(sectionId) && (
+        existing().isActive == true || isAdmin()
+      );
+      allow list: if existing().isActive == true || isAdmin();
+      allow create: if isValidId(sectionId)
+        && isValidSection(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidSection(incoming())
+        && isValidId(sectionId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'description', 'imageUrl', 'sortOrder', 'isActive', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(sectionId) && isAdmin();
+    }
+
     // /categories/{categoryId}
     match /categories/{categoryId} {
       allow get: if isValidId(categoryId) && (
@@ -318,15 +361,27 @@ service cloud.firestore {
         && isValidCategory(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && isAdmin();
+        && isAdmin()
+        && (
+          !('sectionId' in incoming())
+          || incoming().sectionId == ''
+          || exists(/databases/$(database)/documents/sections/$(incoming().sectionId))
+        );
       allow update: if isValidCategory(incoming())
         && isValidId(categoryId)
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'slug', 'description', 'imageUrl', 'sortOrder', 'isActive', 'updatedAt'
+          'sectionId', 'sectionName', 'name', 'slug', 'description', 'imageUrl',
+          'sortOrder', 'isActive', 'updatedAt'
         ])
-        && isAdmin();
+        && isAdmin()
+        && (
+          !('sectionId' in incoming())
+          || incoming().sectionId == ''
+          || (('sectionId' in existing()) && incoming().sectionId == existing().sectionId)
+          || exists(/databases/$(database)/documents/sections/$(incoming().sectionId))
+        );
       allow delete: if isValidId(categoryId) && isAdmin();
     }
 

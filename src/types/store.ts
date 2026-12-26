@@ -130,8 +130,22 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   ordersOpen: true,
 };
 
+export interface Section {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  imageUrl: string;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 export interface Category {
   id: string;
+  sectionId?: string;
+  sectionName?: string;
   name: string;
   slug: string;
   description: string;

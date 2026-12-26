@@ -1,21 +1,36 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pencil, Plus, Trash2, X } from 'lucide-react';
-import { deleteCategoryAdmin, saveCategoryAdmin } from '../../lib/firestoreService';
+import {
+  deleteCategoryAdmin,
+  saveCategoryAdmin,
+  saveSectionAdmin,
+} from '../../lib/firestoreService';
 import { formatAdminError, generateSafeSlug, isSafeImageUrl } from '../../lib/validators';
-import { type Category, STUDIO_IMAGE_GALLERY } from '../../types/store';
+import { type Category, type Section, STUDIO_IMAGE_GALLERY } from '../../types/store';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { SafeImage } from '../SafeImage';
 
 interface AdminCategoriesProps {
+  sections: Section[];
   categories: Category[];
+  initialSectionFilter?: string;
   onRefresh: () => Promise<void>;
 }
 
-export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps) {
+export function AdminCategories({
+  sections,
+  categories,
+  initialSectionFilter = 'all',
+  onRefresh,
+}: AdminCategoriesProps) {
+  const [sectionFilter, setSectionFilter] = useState<string>(initialSectionFilter);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
 
+  const [sectionId, setSectionId] = useState('');
+  const [createNewSectionMode, setCreateNewSectionMode] = useState(false);
+  const [newSectionName, setNewSectionName] = useState('');
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
@@ -27,8 +42,33 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setSectionFilter(initialSectionFilter);
+  }, [initialSectionFilter]);
+
+  const sectionsMap = useMemo(() => {
+    const map: Record<string, Section> = {};
+    sections.forEach((s) => {
+      map[s.id] = s;
+    });
+    return map;
+  }, [sections]);
+
+  const filteredCategories = useMemo(() => {
+    if (sectionFilter === 'all') return categories;
+    if (sectionFilter === 'unassigned') return categories.filter((c) => !c.sectionId);
+    return categories.filter((c) => c.sectionId === sectionFilter);
+  }, [categories, sectionFilter]);
+
   const openCreate = () => {
     setEditing(null);
+    const defaultSection =
+      sectionFilter !== 'all' && sectionFilter !== 'unassigned' && sectionsMap[sectionFilter]
+        ? sectionFilter
+        : '';
+    setSectionId(defaultSection);
+    setCreateNewSectionMode(false);
+    setNewSectionName('');
     setName('');
     setSlug('');
     setDescription('');
@@ -41,6 +81,9 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
 
   const openEdit = (cat: Category) => {
     setEditing(cat);
+    setSectionId(cat.sectionId && sectionsMap[cat.sectionId] ? cat.sectionId : '');
+    setCreateNewSectionMode(false);
+    setNewSectionName('');
     setName(cat.name);
     setSlug(cat.slug);
     setDescription(cat.description);
@@ -71,8 +114,44 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
 
     setSaving(true);
     try {
+      let targetSectionId = sectionId;
+      let targetSectionName = '';
+
+      if (createNewSectionMode) {
+        const secName = newSectionName.trim();
+        if (!secName) {
+          setError('يرجى كتابة اسم القسم الجديد أو إلغاء إنشاء قسم جديد.');
+          setSaving(false);
+          return;
+        }
+        const existingSec = sections.find(
+          (s) => s.name.trim().toLowerCase() === secName.toLowerCase()
+        );
+        if (existingSec) {
+          targetSectionId = existingSec.id;
+          targetSectionName = existingSec.name;
+        } else {
+          targetSectionId = await saveSectionAdmin({
+            name: secName,
+            slug: generateSafeSlug(secName),
+            description: '',
+            imageUrl: imageUrl.trim(),
+            sortOrder: sections.length + 1,
+            isActive: true,
+          });
+          targetSectionName = secName;
+        }
+      } else if (targetSectionId && sectionsMap[targetSectionId]) {
+        targetSectionName = sectionsMap[targetSectionId].name;
+      } else {
+        targetSectionId = '';
+        targetSectionName = '';
+      }
+
       await saveCategoryAdmin(
         {
+          sectionId: targetSectionId,
+          sectionName: targetSectionName,
           name: trimmedName,
           slug: safeSlug,
           description: description.trim(),
@@ -122,18 +201,69 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
         </button>
       </div>
 
-      {categories.length === 0 ? (
+      {/* Filter by Section */}
+      {sections.length > 0 && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setSectionFilter('all')}
+            className={`h-9 px-3.5 text-xs font-medium border whitespace-nowrap shrink-0 transition-colors ${
+              sectionFilter === 'all'
+                ? 'bg-[#121211] text-white border-[#121211]'
+                : 'bg-white text-[#423F39] border-[#E4E0D8] hover:border-[#121211]'
+            }`}
+          >
+            جميع الأقسام ({categories.length})
+          </button>
+          {sections.map((sec) => {
+            const count = categories.filter((c) => c.sectionId === sec.id).length;
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => setSectionFilter(sec.id)}
+                className={`h-9 px-3.5 text-xs font-medium border whitespace-nowrap shrink-0 transition-colors ${
+                  sectionFilter === sec.id
+                    ? 'bg-[#121211] text-white border-[#121211]'
+                    : 'bg-white text-[#423F39] border-[#E4E0D8] hover:border-[#121211]'
+                }`}
+              >
+                {sec.name} ({count})
+              </button>
+            );
+          })}
+          {categories.some((c) => !c.sectionId) && (
+            <button
+              type="button"
+              onClick={() => setSectionFilter('unassigned')}
+              className={`h-9 px-3.5 text-xs font-medium border whitespace-nowrap shrink-0 transition-colors ${
+                sectionFilter === 'unassigned'
+                  ? 'bg-[#121211] text-white border-[#121211]'
+                  : 'bg-white text-[#423F39] border-[#E4E0D8] hover:border-[#121211]'
+              }`}
+            >
+              بدون قسم ({categories.filter((c) => !c.sectionId).length})
+            </button>
+          )}
+        </div>
+      )}
+
+      {filteredCategories.length === 0 ? (
         <div className="bg-white border border-[#E4E0D8] py-16 px-6 text-center">
-          <h3 className="font-display text-2xl text-[#1A1917] mb-2">لا توجد تصنيفات بعد</h3>
+          <h3 className="font-display text-2xl text-[#1A1917] mb-2">
+            {categories.length === 0 ? 'لا توجد تصنيفات بعد' : 'لا توجد تصنيفات في هذا القسم'}
+          </h3>
           <p className="text-sm text-[#615D55] mb-6 max-w-sm mx-auto">
-            أضف تصنيفاتك (مثل: عطور العود، العطور الزهرية، المسك) — ويمكنك إنشاؤها أيضاً مباشرة عند إضافة أي عطر.
+            {categories.length === 0
+              ? 'أضف تصنيفاتك (مثل: عطور العود، العطور الزهرية، المسك) واربطها بأقسام المتجر.'
+              : 'أضف تصنيفاً جديداً مباشرة داخل هذا القسم أو غيّر التصفية الحالية.'}
           </p>
           <button
             type="button"
             onClick={openCreate}
             className="h-10 px-6 bg-[#121211] text-white text-sm font-medium hover:bg-[#2A2825]"
           >
-            إنشاء أول تصنيف
+            {categories.length === 0 ? 'إنشاء أول تصنيف' : 'إضافة تصنيف'}
           </button>
         </div>
       ) : (
@@ -142,6 +272,7 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
             <thead className="bg-[#F8F7F4] text-xs text-[#615D55] border-b border-[#E4E0D8]">
               <tr>
                 <th className="py-3 px-4 font-medium">التصنيف</th>
+                <th className="py-3 px-4 font-medium">القسم</th>
                 <th className="py-3 px-4 font-medium">المعرف المختصر</th>
                 <th className="py-3 px-4 font-medium">الترتيب</th>
                 <th className="py-3 px-4 font-medium">الحالة</th>
@@ -149,56 +280,65 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E4E0D8]">
-              {categories.map((cat) => (
-                <tr key={cat.id} className="hover:bg-[#F8F7F4]">
-                  <td className="py-3 px-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 bg-[#F1EFEA] border border-[#E4E0D8] shrink-0 overflow-hidden">
-                        <SafeImage
-                          src={cat.imageUrl}
-                          alt={cat.name}
-                          className="w-full h-full object-cover"
-                        />
+              {filteredCategories.map((cat) => {
+                const parentName =
+                  cat.sectionId && sectionsMap[cat.sectionId]
+                    ? sectionsMap[cat.sectionId].name
+                    : cat.sectionName || '';
+                return (
+                  <tr key={cat.id} className="hover:bg-[#F8F7F4]">
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 bg-[#F1EFEA] border border-[#E4E0D8] shrink-0 overflow-hidden">
+                          <SafeImage
+                            src={cat.imageUrl}
+                            alt={cat.name}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-medium text-[#1A1917] truncate">{cat.name}</p>
+                          {cat.description && (
+                            <p className="text-xs text-[#615D55] truncate max-w-xs">
+                              {cat.description}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <p className="font-medium text-[#1A1917] truncate">{cat.name}</p>
-                        {cat.description && (
-                          <p className="text-xs text-[#615D55] truncate max-w-xs">
-                            {cat.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </td>
-                  <td className="py-3 px-4 font-mono text-xs text-[#615D55]" dir="ltr">
-                    {cat.slug}
-                  </td>
-                  <td className="py-3 px-4 tabular-nums">{cat.sortOrder}</td>
-                  <td className="py-3 px-4 text-xs">
-                    <span className={cat.isActive ? 'text-[#15803D] font-medium' : 'text-[#615D55]'}>
-                      {cat.isActive ? 'ظاهر في المتجر' : 'مخفي'}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-left whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(cat)}
-                      aria-label={`تعديل ${cat.name}`}
-                      className="p-2 text-[#423F39] hover:text-[#1A1917]"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(cat)}
-                      aria-label={`حذف ${cat.name}`}
-                      className="p-2 text-[#615D55] hover:text-[#B91C1C]"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="py-3 px-4 text-xs text-[#423F39] whitespace-nowrap">
+                      {parentName || <span className="text-[#8E8A81]">عام / بدون قسم</span>}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-xs text-[#615D55]" dir="ltr">
+                      {cat.slug}
+                    </td>
+                    <td className="py-3 px-4 tabular-nums">{cat.sortOrder}</td>
+                    <td className="py-3 px-4 text-xs">
+                      <span className={cat.isActive ? 'text-[#15803D] font-medium' : 'text-[#615D55]'}>
+                        {cat.isActive ? 'ظاهر في المتجر' : 'مخفي'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-left whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(cat)}
+                        aria-label={`تعديل ${cat.name}`}
+                        className="p-2 text-[#423F39] hover:text-[#1A1917]"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(cat)}
+                        aria-label={`حذف ${cat.name}`}
+                        className="p-2 text-[#615D55] hover:text-[#B91C1C]"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -232,6 +372,47 @@ export function AdminCategories({ categories, onRefresh }: AdminCategoriesProps)
                   {error}
                 </div>
               )}
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-medium text-[#423F39]">
+                    القسم التابع له (اختياري)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreateNewSectionMode((v) => !v);
+                      setError(null);
+                    }}
+                    className="text-[11px] text-[#7D632F] hover:text-[#1A1917] font-medium"
+                  >
+                    {createNewSectionMode ? 'اختيار قسم موجود' : '+ قسم جديد'}
+                  </button>
+                </div>
+                {createNewSectionMode ? (
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={newSectionName}
+                    onChange={(e) => setNewSectionName(e.target.value)}
+                    className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm"
+                    placeholder="اكتب اسم القسم الجديد (مثال: العطور الرجالية)"
+                  />
+                ) : (
+                  <select
+                    value={sectionId}
+                    onChange={(e) => setSectionId(e.target.value)}
+                    className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm"
+                  >
+                    <option value="">عام / بدون قسم محدد</option>
+                    {sections.map((sec) => (
+                      <option key={sec.id} value={sec.id}>
+                        {sec.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
 
               <div>
                 <label className="block text-xs font-medium text-[#423F39] mb-1.5">

@@ -4,6 +4,7 @@ import {
   Calculator,
   FolderTree,
   Images,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -19,6 +20,7 @@ import {
   fetchAllOrdersAdmin,
   fetchAllProductCostsAdmin,
   fetchAllProductsAdmin,
+  fetchAllSectionsAdmin,
   fetchStoreSettings,
 } from '../../lib/firestoreService';
 import { formatAdminError } from '../../lib/validators';
@@ -27,6 +29,7 @@ import {
   type Order,
   type Product,
   type ProductCost,
+  type Section,
   type StoreSettings,
   DEFAULT_STORE_SETTINGS,
 } from '../../types/store';
@@ -37,9 +40,18 @@ import { AdminImages } from './AdminImages';
 import { AdminOrders } from './AdminOrders';
 import { AdminOverview } from './AdminOverview';
 import { AdminProducts } from './AdminProducts';
+import { AdminSections } from './AdminSections';
 import { AdminSettings } from './AdminSettings';
 
-type AdminTab = 'overview' | 'accounting' | 'products' | 'images' | 'categories' | 'orders' | 'settings';
+type AdminTab =
+  | 'overview'
+  | 'accounting'
+  | 'products'
+  | 'images'
+  | 'sections'
+  | 'categories'
+  | 'orders'
+  | 'settings';
 
 interface AdminDashboardProps {
   onBackToStore: () => void;
@@ -51,6 +63,7 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: React.ComponentType<
   { id: 'orders', label: 'الطلبات', icon: ShoppingBag },
   { id: 'products', label: 'المنتجات', icon: Package },
   { id: 'images', label: 'إدارة الصور', icon: Images },
+  { id: 'sections', label: 'الأقسام', icon: Layers },
   { id: 'categories', label: 'التصنيفات', icon: FolderTree },
   { id: 'settings', label: 'الإعدادات والصلاحيات', icon: Settings },
 ];
@@ -62,7 +75,9 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
+  const [sections, setSections] = useState<Section[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [categorySectionFilter, setCategorySectionFilter] = useState<string>('all');
   const [products, setProducts] = useState<Product[]>([]);
   const [productCosts, setProductCosts] = useState<ProductCost[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -74,8 +89,9 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
     setLoadingData(true);
     setLoadError(null);
     try {
-      const [sRes, cRes, pRes, oRes, pcRes] = await Promise.allSettled([
+      const [sRes, secRes, cRes, pRes, oRes, pcRes] = await Promise.allSettled([
         fetchStoreSettings(),
+        fetchAllSectionsAdmin(),
         fetchAllCategoriesAdmin(),
         fetchAllProductsAdmin(),
         fetchAllOrdersAdmin(),
@@ -83,12 +99,13 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
       ]);
 
       if (sRes.status === 'fulfilled') setSettings(sRes.value);
+      if (secRes.status === 'fulfilled') setSections(secRes.value);
       if (cRes.status === 'fulfilled') setCategories(cRes.value);
       if (pRes.status === 'fulfilled') setProducts(pRes.value);
       if (oRes.status === 'fulfilled') setOrders(oRes.value);
       if (pcRes.status === 'fulfilled') setProductCosts(pcRes.value);
 
-      const firstErr = [cRes, pRes, oRes, pcRes, sRes].find((r) => r.status === 'rejected');
+      const firstErr = [secRes, cRes, pRes, oRes, pcRes, sRes].find((r) => r.status === 'rejected');
       if (firstErr && firstErr.status === 'rejected') {
         setLoadError(
           formatAdminError(
@@ -309,8 +326,23 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
             />
           ) : tab === 'images' ? (
             <AdminImages products={products} onRefresh={loadAll} />
+          ) : tab === 'sections' ? (
+            <AdminSections
+              sections={sections}
+              categories={categories}
+              onRefresh={loadAll}
+              onOpenCategoriesForSection={(secId) => {
+                setCategorySectionFilter(secId);
+                setTab('categories');
+              }}
+            />
           ) : tab === 'categories' ? (
-            <AdminCategories categories={categories} onRefresh={loadAll} />
+            <AdminCategories
+              sections={sections}
+              categories={categories}
+              initialSectionFilter={categorySectionFilter}
+              onRefresh={loadAll}
+            />
           ) : tab === 'orders' ? (
             <AdminOrders
               orders={orders}

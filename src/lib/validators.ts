@@ -17,7 +17,28 @@ export const imageUrlSchema = z
   .max(500, 'رابط الصورة طويل جداً')
   .refine(isSafeImageUrl, 'يجب أن يبدأ رابط الصورة بـ https:// أو يكون من مكتبة الاستوديو');
 
+export const sectionSchema = z.object({
+  name: z.string().trim().min(1, 'اسم القسم مطلوب').max(60, 'الاسم يجب ألا يتجاوز 60 حرفاً'),
+  slug: z
+    .string()
+    .trim()
+    .min(1, 'المعرف المختصر مطلوب')
+    .max(60, 'المعرف يجب ألا يتجاوز 60 حرفاً')
+    .regex(ID_REGEX, 'استخدم أحرفاً إنجليزية وأرقاماً وشرطة فقط'),
+  description: z.string().trim().max(300, 'الوصف يجب ألا يتجاوز 300 حرف'),
+  imageUrl: imageUrlSchema,
+  sortOrder: z.number().finite().min(0).max(9999),
+  isActive: z.boolean(),
+});
+
 export const categorySchema = z.object({
+  sectionId: z
+    .string()
+    .trim()
+    .max(128)
+    .refine((v) => v === '' || ID_REGEX.test(v), 'معرف القسم غير صالح')
+    .optional(),
+  sectionName: z.string().trim().max(60).optional(),
   name: z.string().trim().min(1, 'اسم التصنيف مطلوب').max(60, 'الاسم يجب ألا يتجاوز 60 حرفاً'),
   slug: z
     .string()

@@ -4,11 +4,13 @@ import { useCart } from '../../context/CartContext';
 import {
   fetchActiveCategories,
   fetchActiveProducts,
+  fetchActiveSections,
   fetchStoreSettings,
 } from '../../lib/firestoreService';
 import {
   type Category,
   type Product,
+  type Section,
   type StoreSettings,
   DEFAULT_STORE_SETTINGS,
   formatMoney,
@@ -31,11 +33,13 @@ export function Storefront({ onNavigateAdmin }: StorefrontProps) {
   const { addToCart } = useCart();
 
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
+  const [sections, setSections] = useState<Section[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [selectedSection, setSelectedSection] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'featured' | 'price_asc' | 'price_desc'>('featured');
@@ -60,13 +64,15 @@ export function Storefront({ onNavigateAdmin }: StorefrontProps) {
       setLoading(true);
       setError(null);
       try {
-        const [loadedSettings, loadedCategories, loadedProducts] = await Promise.all([
+        const [loadedSettings, loadedSections, loadedCategories, loadedProducts] = await Promise.all([
           fetchStoreSettings(),
+          fetchActiveSections(),
           fetchActiveCategories(),
           fetchActiveProducts(),
         ]);
         if (!active) return;
         setSettings(loadedSettings);
+        setSections(loadedSections);
         setCategories(loadedCategories);
         setProducts(loadedProducts);
       } catch {
@@ -82,10 +88,24 @@ export function Storefront({ onNavigateAdmin }: StorefrontProps) {
     };
   }, []);
 
+  const visibleCategories = useMemo(() => {
+    if (selectedSection === 'all') return categories;
+    return categories.filter((c) => c.sectionId === selectedSection);
+  }, [categories, selectedSection]);
+
+  const sectionCategoryIds = useMemo(() => {
+    if (selectedSection === 'all') return null;
+    return new Set(categories.filter((c) => c.sectionId === selectedSection).map((c) => c.id));
+  }, [categories, selectedSection]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = products.filter((prod) => {
-      if (selectedCategory !== 'all' && prod.categoryId !== selectedCategory) return false;
+      if (selectedCategory !== 'all') {
+        if (prod.categoryId !== selectedCategory) return false;
+      } else if (sectionCategoryIds !== null) {
+        if (!sectionCategoryIds.has(prod.categoryId)) return false;
+      }
       if (q) {
         const hay = `${prod.name} ${prod.categoryName} ${prod.description} ${prod.topNotes} ${prod.heartNotes} ${prod.baseNotes} ${prod.concentration}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -100,7 +120,7 @@ export function Storefront({ onNavigateAdmin }: StorefrontProps) {
       return [...list].sort((a, b) => getEffectivePrice(b) - getEffectivePrice(a));
     }
     return list;
-  }, [products, selectedCategory, searchQuery, sortBy]);
+  }, [products, selectedCategory, sectionCategoryIds, searchQuery, sortBy]);
 
   const handleOpenSearch = () => {
     const el = document.getElementById('collection');
@@ -170,34 +190,74 @@ export function Storefront({ onNavigateAdmin }: StorefrontProps) {
             </div>
           </div>
 
-          {/* Categories Filter Bar */}
-          <div id="categories" className="mb-10 flex items-center gap-2 overflow-x-auto pb-2">
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('all')}
-              className={`h-9 px-4 text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap shrink-0 ${
-                selectedCategory === 'all'
-                  ? 'bg-[#121211] text-white border-[#121211]'
-                  : 'bg-transparent text-[#423F39] border-[#E4E0D8] hover:border-[#121211]'
-              }`}
-            >
-              جميع العطور
-            </button>
+          {/* Sections & Categories Two-Tier Filter Bar */}
+          <div id="categories" className="mb-10 space-y-3">
+            {sections.length > 0 && (
+              <div className="flex items-center gap-5 overflow-x-auto border-b border-[#E4E0D8]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSection('all');
+                    setSelectedCategory('all');
+                  }}
+                  className={`pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 -mb-px ${
+                    selectedSection === 'all'
+                      ? 'border-[#121211] text-[#1A1917]'
+                      : 'border-transparent text-[#615D55] hover:text-[#1A1917]'
+                  }`}
+                >
+                  جميع الأقسام
+                </button>
+                {sections.map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSection(sec.id);
+                      setSelectedCategory('all');
+                    }}
+                    className={`pb-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 -mb-px ${
+                      selectedSection === sec.id
+                        ? 'border-[#121211] text-[#1A1917]'
+                        : 'border-transparent text-[#615D55] hover:text-[#1A1917]'
+                    }`}
+                  >
+                    {sec.name}
+                  </button>
+                ))}
+              </div>
+            )}
 
-            {categories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`h-9 px-4 text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap shrink-0 ${
-                  selectedCategory === cat.id
-                    ? 'bg-[#121211] text-white border-[#121211]'
-                    : 'bg-transparent text-[#423F39] border-[#E4E0D8] hover:border-[#121211]'
-                }`}
-              >
-                {cat.name}
-              </button>
-            ))}
+            {visibleCategories.length > 0 && (
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className={`h-9 px-4 text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                    selectedCategory === 'all'
+                      ? 'bg-[#121211] text-white border-[#121211]'
+                      : 'bg-transparent text-[#423F39] border-[#E4E0D8] hover:border-[#121211]'
+                  }`}
+                >
+                  {selectedSection === 'all' ? 'جميع العطور' : 'الكل في هذا القسم'}
+                </button>
+
+                {visibleCategories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setSelectedCategory(cat.id)}
+                    className={`h-9 px-4 text-xs sm:text-sm font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                      selectedCategory === cat.id
+                        ? 'bg-[#121211] text-white border-[#121211]'
+                        : 'bg-transparent text-[#423F39] border-[#E4E0D8] hover:border-[#121211]'
+                    }`}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* States: Loading / Error / Empty / Grid */}
@@ -248,6 +308,7 @@ export function Storefront({ onNavigateAdmin }: StorefrontProps) {
                 <button
                   type="button"
                   onClick={() => {
+                    setSelectedSection('all');
                     setSelectedCategory('all');
                     setSearchQuery('');
                   }}

@@ -27,6 +27,7 @@ import {
   type OrderStatus,
   type Product,
   type ProductCost,
+  type Section,
   type StoreSettings,
   computeShippingFee,
   DEFAULT_STORE_SETTINGS,
@@ -43,6 +44,7 @@ import {
   makeSafeDocId,
   productCostSchema,
   productSchema,
+  sectionSchema,
   storeSettingsSchema,
 } from './validators';
 
@@ -78,13 +80,30 @@ export async function fetchStoreSettings(): Promise<StoreSettings> {
   }
 }
 
+export async function fetchActiveSections(): Promise<Section[]> {
+  const path = 'sections';
+  try {
+    const q = query(
+      collection(db, path),
+      where('isActive', '==', true),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Section, 'id'>) }));
+    return items.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+  } catch (error) {
+    console.warn('Could not read active sections:', path, error);
+    return [];
+  }
+}
+
 export async function fetchActiveCategories(): Promise<Category[]> {
   const path = 'categories';
   try {
     const q = query(
       collection(db, path),
       where('isActive', '==', true),
-      limit(50)
+      limit(100)
     );
     const snap = await getDocs(q);
     const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) }));
@@ -324,6 +343,96 @@ export async function checkAdminDocExists(uid: string): Promise<boolean> {
 }
 
 // ------------------------------------------------------------------
+// Admin Sections CRUD
+// ------------------------------------------------------------------
+
+export async function fetchAllSectionsAdmin(): Promise<Section[]> {
+  const path = 'sections';
+  try {
+    const q = query(collection(db, path), limit(100));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Section, 'id'>) }));
+    return items.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveSectionAdmin(
+  input: Omit<Section, 'id' | 'createdAt' | 'updatedAt'>,
+  existingId?: string,
+  previousName?: string
+): Promise<string> {
+  const parsed = sectionSchema.parse(input);
+  const sectionId = existingId || makeSafeDocId('sec');
+  const path = `sections/${sectionId}`;
+  try {
+    if (existingId) {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'sections', sectionId), {
+        name: parsed.name,
+        slug: parsed.slug,
+        description: parsed.description,
+        imageUrl: parsed.imageUrl,
+        sortOrder: parsed.sortOrder,
+        isActive: parsed.isActive,
+        updatedAt: serverTimestamp(),
+      });
+
+      // Keep denormalized sectionName in sync on linked categories when section is renamed
+      if (previousName && previousName !== parsed.name) {
+        const linkedSnap = await getDocs(
+          query(collection(db, 'categories'), where('sectionId', '==', sectionId), limit(100))
+        );
+        linkedSnap.docs.forEach((catDoc) => {
+          batch.update(catDoc.ref, {
+            sectionName: parsed.name,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      }
+
+      await batch.commit();
+    } else {
+      await setDoc(doc(db, 'sections', sectionId), {
+        name: parsed.name,
+        slug: parsed.slug,
+        description: parsed.description,
+        imageUrl: parsed.imageUrl,
+        sortOrder: parsed.sortOrder,
+        isActive: parsed.isActive,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return sectionId;
+  } catch (error) {
+    handleFirestoreError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSectionAdmin(sectionId: string): Promise<void> {
+  const path = `sections/${sectionId}`;
+  try {
+    const linkedSnap = await getDocs(
+      query(collection(db, 'categories'), where('sectionId', '==', sectionId), limit(100))
+    );
+    const batch = writeBatch(db);
+    linkedSnap.docs.forEach((catDoc) => {
+      batch.update(catDoc.ref, {
+        sectionId: '',
+        sectionName: '',
+        updatedAt: serverTimestamp(),
+      });
+    });
+    batch.delete(doc(db, 'sections', sectionId));
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+// ------------------------------------------------------------------
 // Admin Categories CRUD
 // ------------------------------------------------------------------
 
@@ -346,9 +455,13 @@ export async function saveCategoryAdmin(
   const parsed = categorySchema.parse(input);
   const categoryId = existingId || makeSafeDocId('cat');
   const path = `categories/${categoryId}`;
+  const sectionId = parsed.sectionId ?? '';
+  const sectionName = sectionId ? parsed.sectionName ?? '' : '';
   try {
     if (existingId) {
       await updateDoc(doc(db, 'categories', categoryId), {
+        sectionId,
+        sectionName,
         name: parsed.name,
         slug: parsed.slug,
         description: parsed.description,
@@ -359,6 +472,8 @@ export async function saveCategoryAdmin(
       });
     } else {
       await setDoc(doc(db, 'categories', categoryId), {
+        sectionId,
+        sectionName,
         name: parsed.name,
         slug: parsed.slug,
         description: parsed.description,
