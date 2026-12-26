@@ -1,0 +1,428 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized administrator record granting access to store management operations.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the administrator."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Verified email address of the administrator."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Display name of the administrator."
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who added this record."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "displayName", "addedBy", "createdAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Public storefront configuration managed exclusively by admins.",
+      "type": "object",
+      "properties": {
+        "storeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display brand name of the perfume store."
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "description": "Currency symbol displayed beside prices."
+        },
+        "shippingFee": {
+          "type": "number",
+          "description": "Standard flat shipping fee."
+        },
+        "freeShippingThreshold": {
+          "type": "number",
+          "description": "Order subtotal qualifying for free shipping."
+        },
+        "contactPhone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Public customer support phone number."
+        },
+        "contactEmail": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Public customer support email."
+        },
+        "announcementText": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Optional slim top announcement banner copy."
+        },
+        "ordersOpen": {
+          "type": "boolean",
+          "description": "Whether new checkout orders are currently accepted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last settings update."
+        }
+      },
+      "required": [
+        "storeName",
+        "currency",
+        "shippingFee",
+        "freeShippingThreshold",
+        "contactPhone",
+        "contactEmail",
+        "announcementText",
+        "ordersOpen",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Fragrance collection category displayed in storefront filters and catalog.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Arabic category name."
+        },
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "URL-safe identifier."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Editorial description of the category."
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Cover image URL or local studio asset path."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Numeric display order."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Visibility flag for public storefront."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "slug",
+        "description",
+        "imageUrl",
+        "sortOrder",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Perfume catalog product with pricing, discounts, notes, stock, and image URLs.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "sku": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "categoryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "concentration": {
+          "type": "string",
+          "enum": [
+            "Eau de Parfum",
+            "Extrait de Parfum",
+            "Eau de Toilette",
+            "دهن عود نقي",
+            "زيت عطري",
+            "معطر منزلي"
+          ]
+        },
+        "volumeMl": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        },
+        "salePrice": {
+          "type": "number"
+        },
+        "stock": {
+          "type": "number"
+        },
+        "images": {
+          "type": "array",
+          "description": "Bounded list of up to 6 image URLs or studio asset paths."
+        },
+        "topNotes": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "heartNotes": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "baseNotes": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "isFeatured": {
+          "type": "boolean"
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "name",
+        "sku",
+        "categoryId",
+        "categoryName",
+        "description",
+        "concentration",
+        "volumeMl",
+        "price",
+        "salePrice",
+        "stock",
+        "images",
+        "topNotes",
+        "heartNotes",
+        "baseNotes",
+        "isFeatured",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer order containing protected PII and fulfillment status.",
+      "type": "object",
+      "properties": {
+        "orderNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 30
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "address": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 300
+        },
+        "postalCode": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cod", "bank_transfer"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["new", "processing", "shipped", "completed", "cancelled"]
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "shippingFee": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "itemCount": {
+          "type": "number"
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderNumber",
+        "customerName",
+        "customerPhone",
+        "customerEmail",
+        "city",
+        "address",
+        "postalCode",
+        "notes",
+        "paymentMethod",
+        "status",
+        "subtotal",
+        "shippingFee",
+        "total",
+        "itemCount",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Immutable line item belonging to an order subcollection.",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "productName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "imageUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "volumeMl": {
+          "type": "number"
+        },
+        "unitPrice": {
+          "type": "number"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "lineTotal": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "productId",
+        "productName",
+        "imageUrl",
+        "volumeMl",
+        "unitPrice",
+        "quantity",
+        "lineTotal"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized admin accounts for RBAC verification."
+    },
+    "/settings/store": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Public storefront configuration managed by admins."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Perfume categories; public reads restricted to active entries."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Perfume catalog items; public reads restricted to active entries."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders containing PII; readable/manageable strictly by admins."
+    },
+    "/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Order line items subcollection validated atomically against parent order and live product pricing."
+    }
+  }
+}
