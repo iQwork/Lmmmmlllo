@@ -52,21 +52,22 @@ export function AdminImages({ products, onRefresh }: AdminImagesProps) {
       setError('يجب أن يبدأ رابط الصورة بـ https:// أو يكون من صور الاستوديو الجاهزة.');
       return;
     }
-    if (selectedProduct.images.length >= 6) {
+    const currentImages = Array.isArray(selectedProduct.images) ? selectedProduct.images : [];
+    if (currentImages.length >= 6) {
       setError('الحد الأقصى 6 صور لكل منتج.');
       return;
     }
-    if (selectedProduct.images.includes(trimmed)) {
+    if (currentImages.includes(trimmed)) {
       setError('هذه الصورة مضافة مسبقاً لهذا المنتج.');
       return;
     }
     setNewUrl('');
-    await updateImages([...selectedProduct.images, trimmed], 'تمت إضافة الصورة بنجاح.');
+    await updateImages([...currentImages, trimmed], 'تمت إضافة الصورة بنجاح.');
   };
 
   const handleMakePrimary = async (idx: number) => {
     if (!selectedProduct || idx === 0) return;
-    const list = [...selectedProduct.images];
+    const list = [...(Array.isArray(selectedProduct.images) ? selectedProduct.images : [])];
     const [picked] = list.splice(idx, 1);
     list.unshift(picked);
     await updateImages(list, 'تم تعيين الصورة الرئيسية للمنتج.');
@@ -74,7 +75,7 @@ export function AdminImages({ products, onRefresh }: AdminImagesProps) {
 
   const handleRemoveImage = async (idx: number) => {
     if (!selectedProduct) return;
-    const list = selectedProduct.images.filter((_, i) => i !== idx);
+    const list = (Array.isArray(selectedProduct.images) ? selectedProduct.images : []).filter((_, i) => i !== idx);
     await updateImages(list, 'تم حذف الصورة من المنتج.');
   };
 
@@ -141,7 +142,7 @@ export function AdminImages({ products, onRefresh }: AdminImagesProps) {
               >
                 {products.map((prod) => (
                   <option key={prod.id} value={prod.id}>
-                    {prod.name} ({prod.images.length}/6 صور)
+                    {prod.name} ({(Array.isArray(prod.images) ? prod.images : []).length}/6 صور)
                   </option>
                 ))}
               </select>
@@ -183,13 +184,13 @@ export function AdminImages({ products, onRefresh }: AdminImagesProps) {
             </div>
           )}
 
-          {selectedProduct && selectedProduct.images.length === 0 ? (
+          {selectedProduct && (Array.isArray(selectedProduct.images) ? selectedProduct.images : []).length === 0 ? (
             <div className="py-12 text-center bg-[#F8F7F4] border border-dashed border-[#E4E0D8] text-sm text-[#615D55]">
               لا توجد صور لهذا المنتج بعد. اختر من المكتبة أعلاه أو أضف رابط صورة.
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-              {selectedProduct?.images.map((url, idx) => (
+              {(Array.isArray(selectedProduct?.images) ? selectedProduct.images : []).map((url, idx) => (
                 <div key={`${url}-${idx}`} className="border border-[#E4E0D8] bg-[#F8F7F4]">
                   <div className="aspect-[3/4] relative overflow-hidden bg-white">
                     <SafeImage

@@ -158,12 +158,12 @@ export function AdminProducts({
     setDescription(prod.description);
     setConcentration(prod.concentration);
     setVolumeInput(String(prod.volumeMl));
-    setPriceInput(String(prod.price));
-    setSalePriceInput(prod.salePrice !== null ? String(prod.salePrice) : '');
-    setStockInput(String(prod.stock));
+    setPriceInput(String(prod.price ?? 0));
+    setSalePriceInput(prod.salePrice != null ? String(prod.salePrice) : '');
+    setStockInput(String(prod.stock ?? 0));
     setCostPriceInput(existingCost ? String(existingCost.costPrice) : '');
     setSupplierInput(existingCost?.supplier ?? '');
-    setImages(prod.images ?? []);
+    setImages(Array.isArray(prod.images) ? prod.images : []);
     setNewImgUrl('');
     setTopNotes(prod.topNotes);
     setHeartNotes(prod.heartNotes);

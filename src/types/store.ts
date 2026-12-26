@@ -303,33 +303,39 @@ export interface CartItem {
 }
 
 export function getEffectivePrice(product: Pick<Product, 'price' | 'salePrice'>): number {
-  return product.salePrice !== null && product.salePrice > 0 && product.salePrice < product.price
-    ? product.salePrice
-    : product.price;
+  const price = Number(product.price) || 0;
+  const sale = product.salePrice;
+  return typeof sale === 'number' && Number.isFinite(sale) && sale > 0 && sale < price
+    ? sale
+    : price;
 }
 
-export function getDiscountPercent(price: number, salePrice: number | null): number {
-  if (salePrice === null || salePrice <= 0 || salePrice >= price || price <= 0) {
+export function getDiscountPercent(price: number, salePrice: number | null | undefined): number {
+  if (typeof salePrice !== 'number' || !Number.isFinite(salePrice) || salePrice <= 0 || salePrice >= price || price <= 0) {
     return 0;
   }
   return Math.round(((price - salePrice) / price) * 100);
 }
 
 export function roundMoney(val: number): number {
-  return Math.round(val * 100) / 100;
+  const safe = Number(val);
+  if (!Number.isFinite(safe)) return 0;
+  return Math.round(safe * 100) / 100;
 }
 
 export function formatMoney(val: number, currency: string): string {
+  const safe = Number.isFinite(Number(val)) ? Number(val) : 0;
   const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: Number.isInteger(val) ? 0 : 2,
+    minimumFractionDigits: Number.isInteger(safe) ? 0 : 2,
     maximumFractionDigits: 2,
-  }).format(val);
+  }).format(safe);
   return `${formatted} ${currency}`;
 }
 
 export function formatArabicDate(ts?: Timestamp | null): string {
   if (!ts) return '—';
   const date = typeof ts.toDate === 'function' ? ts.toDate() : new Date();
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('ar-SA', {
     year: 'numeric',
     month: 'short',

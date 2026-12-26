@@ -69,7 +69,7 @@ function getOrderIsoDate(order: Order): string {
     order.createdAt && typeof order.createdAt.toDate === 'function'
       ? order.createdAt.toDate()
       : null;
-  if (!d) return '';
+  if (!d || Number.isNaN(d.getTime())) return '';
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -207,8 +207,9 @@ export function AdminAccounting({
 
   const filteredExpenses = useMemo(() => {
     return expenses.filter((exp) => {
-      if (dateFrom && exp.expenseDate < dateFrom) return false;
-      if (dateTo && exp.expenseDate > dateTo) return false;
+      const expIso = typeof exp.expenseDate === 'string' ? exp.expenseDate : '';
+      if (dateFrom && expIso < dateFrom) return false;
+      if (dateTo && expIso > dateTo) return false;
       return true;
     });
   }, [expenses, dateFrom, dateTo]);
@@ -326,22 +327,24 @@ export function AdminAccounting({
       dailyMap.set(iso, cur);
     });
     filteredExpenses.forEach((exp) => {
-      const cur = dailyMap.get(exp.expenseDate) ?? {
-        date: exp.expenseDate,
+      const expIso = typeof exp.expenseDate === 'string' ? exp.expenseDate : '';
+      if (!expIso) return;
+      const cur = dailyMap.get(expIso) ?? {
+        date: expIso,
         sales: 0,
         expenses: 0,
         cost: 0,
       };
-      cur.expenses = roundMoney(cur.expenses + exp.amount);
-      dailyMap.set(exp.expenseDate, cur);
+      cur.expenses = roundMoney(cur.expenses + (Number(exp.amount) || 0));
+      dailyMap.set(expIso, cur);
     });
     const dailySeries = Array.from(dailyMap.values())
-      .sort((a, b) => a.date.localeCompare(b.date))
+      .sort((a, b) => String(a.date ?? '').localeCompare(String(b.date ?? '')))
       .slice(-14)
       .map((d) => ({
-        date: d.date.slice(5),
-        المبيعات: d.sales,
-        المصاريف: d.expenses,
+        date: typeof d.date === 'string' && d.date.length >= 10 ? d.date.slice(5) : String(d.date ?? ''),
+        المبيعات: roundMoney(d.sales),
+        المصاريف: roundMoney(d.expenses),
         'صافي الربح': roundMoney(d.sales - d.cost - d.expenses),
       }));
 
@@ -889,8 +892,8 @@ export function AdminAccounting({
                 لا توجد مبيعات أو مصاريف ضمن الفترة المحددة.
               </div>
             ) : (
-              <div className="h-64" dir="ltr">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="h-64 w-full min-w-0" dir="ltr">
+                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={220}>
                   <BarChart data={finance.dailySeries} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E4E0D8" vertical={false} />
                     <XAxis dataKey="date" tick={{ fill: '#615D55', fontSize: 11 }} axisLine={false} tickLine={false} />

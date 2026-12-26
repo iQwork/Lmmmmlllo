@@ -156,8 +156,8 @@ export function AdminOverview({
               لا توجد طلبات مسجلة حتى الآن.
             </div>
           ) : (
-            <div className="h-56" dir="ltr">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-56 w-full min-w-0" dir="ltr">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={200}>
                 <BarChart data={statusData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E4E0D8" vertical={false} />
                   <XAxis dataKey="label" tick={{ fill: '#615D55', fontSize: 12 }} axisLine={false} tickLine={false} />
@@ -199,8 +199,8 @@ export function AdminOverview({
               لا توجد منتجات مسجلة حتى الآن.
             </div>
           ) : (
-            <div className="h-56" dir="ltr">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-56 w-full min-w-0" dir="ltr">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={200}>
                 <BarChart data={categoryProductsData} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#E4E0D8" vertical={false} />
                   <XAxis dataKey="name" tick={{ fill: '#615D55', fontSize: 12 }} axisLine={false} tickLine={false} />

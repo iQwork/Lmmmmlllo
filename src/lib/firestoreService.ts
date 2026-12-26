@@ -90,7 +90,11 @@ export async function fetchActiveSections(): Promise<Section[]> {
     );
     const snap = await getDocs(q);
     const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Section, 'id'>) }));
-    return items.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+    return items.sort(
+      (a, b) =>
+        (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) ||
+        String(a.name ?? '').localeCompare(String(b.name ?? ''), 'ar')
+    );
   } catch (error) {
     console.warn('Could not read active sections:', path, error);
     return [];
@@ -107,7 +111,11 @@ export async function fetchActiveCategories(): Promise<Category[]> {
     );
     const snap = await getDocs(q);
     const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) }));
-    return items.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+    return items.sort(
+      (a, b) =>
+        (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) ||
+        String(a.name ?? '').localeCompare(String(b.name ?? ''), 'ar')
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -122,11 +130,33 @@ export async function fetchActiveProducts(): Promise<Product[]> {
       limit(120)
     );
     const snap = await getDocs(q);
-    const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }));
+    const items = snap.docs.map((d) => {
+      const data = d.data() as Partial<Product>;
+      return {
+        ...data,
+        id: d.id,
+        name: String(data.name ?? ''),
+        sku: String(data.sku ?? ''),
+        categoryId: String(data.categoryId ?? ''),
+        categoryName: String(data.categoryName ?? ''),
+        description: String(data.description ?? ''),
+        concentration: data.concentration ?? 'Eau de Parfum',
+        volumeMl: Number(data.volumeMl) || 0,
+        price: Number(data.price) || 0,
+        salePrice: typeof data.salePrice === 'number' ? data.salePrice : null,
+        stock: Number.isFinite(Number(data.stock)) ? Number(data.stock) : 0,
+        images: Array.isArray(data.images) ? data.images.filter((u): u is string => typeof u === 'string') : [],
+        topNotes: String(data.topNotes ?? ''),
+        heartNotes: String(data.heartNotes ?? ''),
+        baseNotes: String(data.baseNotes ?? ''),
+        isFeatured: Boolean(data.isFeatured),
+        isActive: Boolean(data.isActive),
+      } as Product;
+    });
     return items.sort((a, b) => {
       if (a.isFeatured !== b.isFeatured) return a.isFeatured ? -1 : 1;
-      const aTime = a.createdAt?.toMillis?.() ?? 0;
-      const bTime = b.createdAt?.toMillis?.() ?? 0;
+      const aTime = typeof a.createdAt?.toMillis === 'function' ? a.createdAt.toMillis() : 0;
+      const bTime = typeof b.createdAt?.toMillis === 'function' ? b.createdAt.toMillis() : 0;
       return bTime - aTime;
     });
   } catch (error) {
@@ -352,7 +382,11 @@ export async function fetchAllSectionsAdmin(): Promise<Section[]> {
     const q = query(collection(db, path), limit(100));
     const snap = await getDocs(q);
     const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Section, 'id'>) }));
-    return items.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+    return items.sort(
+      (a, b) =>
+        (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) ||
+        String(a.name ?? '').localeCompare(String(b.name ?? ''), 'ar')
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -442,7 +476,11 @@ export async function fetchAllCategoriesAdmin(): Promise<Category[]> {
     const q = query(collection(db, path), limit(100));
     const snap = await getDocs(q);
     const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Category, 'id'>) }));
-    return items.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'ar'));
+    return items.sort(
+      (a, b) =>
+        (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) ||
+        String(a.name ?? '').localeCompare(String(b.name ?? ''), 'ar')
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
@@ -508,10 +546,32 @@ export async function fetchAllProductsAdmin(): Promise<Product[]> {
   try {
     const q = query(collection(db, path), limit(250));
     const snap = await getDocs(q);
-    const items = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Product, 'id'>) }));
+    const items = snap.docs.map((d) => {
+      const data = d.data() as Partial<Product>;
+      return {
+        ...data,
+        id: d.id,
+        name: String(data.name ?? ''),
+        sku: String(data.sku ?? ''),
+        categoryId: String(data.categoryId ?? ''),
+        categoryName: String(data.categoryName ?? ''),
+        description: String(data.description ?? ''),
+        concentration: data.concentration ?? 'Eau de Parfum',
+        volumeMl: Number(data.volumeMl) || 0,
+        price: Number(data.price) || 0,
+        salePrice: typeof data.salePrice === 'number' ? data.salePrice : null,
+        stock: Number.isFinite(Number(data.stock)) ? Number(data.stock) : 0,
+        images: Array.isArray(data.images) ? data.images.filter((u): u is string => typeof u === 'string') : [],
+        topNotes: String(data.topNotes ?? ''),
+        heartNotes: String(data.heartNotes ?? ''),
+        baseNotes: String(data.baseNotes ?? ''),
+        isFeatured: Boolean(data.isFeatured),
+        isActive: Boolean(data.isActive),
+      } as Product;
+    });
     return items.sort((a, b) => {
-      const aTime = a.createdAt?.toMillis?.() ?? 0;
-      const bTime = b.createdAt?.toMillis?.() ?? 0;
+      const aTime = typeof a.createdAt?.toMillis === 'function' ? a.createdAt.toMillis() : 0;
+      const bTime = typeof b.createdAt?.toMillis === 'function' ? b.createdAt.toMillis() : 0;
       return bTime - aTime;
     });
   } catch (error) {
