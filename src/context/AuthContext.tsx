@@ -73,12 +73,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'تعذر تسجيل الدخول.';
-      if (msg.includes('popup-closed-by-user')) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code ?? '')
+          : '';
+      if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setAuthError(
+          `هذا النطاق (${host}) غير مضاف بعد في قائمة النطاقات المصرّح بها داخل Firebase Authentication. أضف "${host}" من: Firebase Console ← Authentication ← Settings ← Authorized domains.`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || msg.includes('popup-closed-by-user')) {
         setAuthError('تم إغلاق نافذة تسجيل الدخول قبل الإكمال.');
-      } else if (msg.includes('popup-blocked')) {
+      } else if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
         setAuthError('تم حظر النافذة المنبثقة. يرجى السماح بالنوافذ المنبثقة ثم المحاولة مرة أخرى.');
+      } else if (code === 'auth/network-request-failed' || msg.includes('network-request-failed')) {
+        setAuthError('تعذر الاتصال بخدمة تسجيل الدخول. تحقق من اتصال الإنترنت وحاول مرة أخرى.');
       } else {
-        setAuthError('حدث خطأ أثناء تسجيل الدخول بحساب Google. يرجى المحاولة مجدداً.');
+        setAuthError(
+          `حدث خطأ أثناء تسجيل الدخول بحساب Google${code ? ` (${code})` : ''}. يرجى المحاولة مجدداً.`
+        );
       }
     }
   };

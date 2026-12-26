@@ -11,6 +11,7 @@ import {
   type Product,
   type StoreSettings,
   DEFAULT_STORE_SETTINGS,
+  formatMoney,
   getEffectivePrice,
   STORY_IMAGE_URL,
 } from '../../types/store';
@@ -43,6 +44,15 @@ export function Storefront({ onNavigateAdmin }: StorefrontProps) {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const refreshProducts = async () => {
+    try {
+      const loadedProducts = await fetchActiveProducts();
+      setProducts(loadedProducts);
+    } catch {
+      // ignore transient refresh failure
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -287,7 +297,7 @@ export function Storefront({ onNavigateAdmin }: StorefrontProps) {
                 <div>
                   <p className="font-display text-2xl text-[#E5CFA0] tabular-nums mb-1">
                     {settings.freeShippingThreshold > 0
-                      ? `${settings.freeShippingThreshold} ${settings.currency}`
+                      ? formatMoney(settings.freeShippingThreshold, settings.currency)
                       : 'شحن سريع'}
                   </p>
                   <p className="text-xs text-white/70">
@@ -366,6 +376,7 @@ export function Storefront({ onNavigateAdmin }: StorefrontProps) {
         open={checkoutOpen}
         settings={settings}
         onClose={() => setCheckoutOpen(false)}
+        onOrderSuccess={() => void refreshProducts()}
       />
     </div>
   );

@@ -13,6 +13,7 @@ interface CheckoutModalProps {
   open: boolean;
   settings: StoreSettings;
   onClose: () => void;
+  onOrderSuccess?: () => void;
 }
 
 interface OrderReceipt {
@@ -24,7 +25,7 @@ interface OrderReceipt {
   paymentMethod: PaymentMethod;
 }
 
-export function CheckoutModal({ open, settings, onClose }: CheckoutModalProps) {
+export function CheckoutModal({ open, settings, onClose, onOrderSuccess }: CheckoutModalProps) {
   const { items, subtotal, clearCart } = useCart();
 
   const [customerName, setCustomerName] = useState('');
@@ -80,6 +81,7 @@ export function CheckoutModal({ open, settings, onClose }: CheckoutModalProps) {
         settings
       );
       clearCart();
+      onOrderSuccess?.();
       setReceipt({
         orderNumber: result.orderNumber,
         subtotal: result.subtotal,

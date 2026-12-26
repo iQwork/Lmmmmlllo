@@ -164,9 +164,18 @@ export function AdminSettings({ settings, onRefreshSettings }: AdminSettingsProp
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#423F39] mb-1.5">
-                العملة *
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-medium text-[#423F39]">العملة *</label>
+                {currency !== 'د.ع' && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrency('د.ع')}
+                    className="text-[11px] font-medium text-[#7D632F] hover:text-[#1A1917]"
+                  >
+                    استخدام الدينار العراقي (د.ع)
+                  </button>
+                )}
+              </div>
               <input
                 type="text"
                 required
@@ -174,21 +183,22 @@ export function AdminSettings({ settings, onRefreshSettings }: AdminSettingsProp
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value)}
                 className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm"
-                placeholder="ر.س"
+                placeholder="د.ع"
               />
             </div>
 
             <div>
               <label className="block text-xs font-medium text-[#423F39] mb-1.5">
-                رسوم الشحن الثابتة
+                رسوم الشحن الثابتة ({currency || 'د.ع'})
               </label>
               <input
                 type="number"
                 min={0}
-                max={10000}
-                step="0.01"
+                max={1000000}
+                step="1"
                 value={shippingFee}
                 onChange={(e) => setShippingFee(Number(e.target.value))}
+                placeholder="مثال: 5000"
                 className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm tabular-nums"
               />
             </div>
@@ -200,10 +210,11 @@ export function AdminSettings({ settings, onRefreshSettings }: AdminSettingsProp
               <input
                 type="number"
                 min={0}
-                max={100000}
-                step="0.01"
+                max={100000000}
+                step="1"
                 value={freeShippingThreshold}
                 onChange={(e) => setFreeShippingThreshold(Number(e.target.value))}
+                placeholder="مثال: 100000"
                 className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm tabular-nums"
               />
             </div>
@@ -246,7 +257,7 @@ export function AdminSettings({ settings, onRefreshSettings }: AdminSettingsProp
               maxLength={160}
               value={announcementText}
               onChange={(e) => setAnnouncementText(e.target.value)}
-              placeholder="مثال: شحن مجاني للطلبات فوق 450 ر.س"
+              placeholder="مثال: توصيل مجاني للطلبات فوق 100,000 د.ع"
               className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm"
             />
           </div>

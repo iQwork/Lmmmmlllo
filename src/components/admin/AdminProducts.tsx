@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Pencil, Plus, Search, Star, Trash2, X } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import {
   deleteProductAdmin,
+  logInitialStockAdmin,
   saveCategoryAdmin,
   saveProductAdmin,
+  saveProductCostAdmin,
 } from '../../lib/firestoreService';
 import {
   formatAdminError,
@@ -14,6 +17,7 @@ import {
   type Category,
   type ConcentrationType,
   type Product,
+  type ProductCost,
   CONCENTRATIONS,
   formatMoney,
   getDiscountPercent,
@@ -25,6 +29,7 @@ import { SafeImage } from '../SafeImage';
 interface AdminProductsProps {
   products: Product[];
   categories: Category[];
+  productCosts: ProductCost[];
   currency: string;
   onRefresh: () => Promise<void>;
   onGoToCategories: () => void;
@@ -33,10 +38,12 @@ interface AdminProductsProps {
 export function AdminProducts({
   products,
   categories,
+  productCosts,
   currency,
   onRefresh,
   onGoToCategories,
 }: AdminProductsProps) {
+  const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCat, setFilterCat] = useState('all');
   const [modalOpen, setModalOpen] = useState(false);
@@ -55,6 +62,8 @@ export function AdminProducts({
   const [priceInput, setPriceInput] = useState('');
   const [salePriceInput, setSalePriceInput] = useState('');
   const [stockInput, setStockInput] = useState('10');
+  const [costPriceInput, setCostPriceInput] = useState('');
+  const [supplierInput, setSupplierInput] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const [newImgUrl, setNewImgUrl] = useState('');
   const [topNotes, setTopNotes] = useState('');
@@ -66,6 +75,14 @@ export function AdminProducts({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const costsMap = useMemo(() => {
+    const map: Record<string, ProductCost> = {};
+    productCosts.forEach((c) => {
+      map[c.productId] = c;
+    });
+    return map;
+  }, [productCosts]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -85,6 +102,23 @@ export function AdminProducts({
     parsedSale !== null && Number.isFinite(parsedSale) && Number.isFinite(numericPrice)
       ? getDiscountPercent(numericPrice, parsedSale)
       : 0;
+  const effectivePreviewPrice =
+    parsedSale !== null && Number.isFinite(parsedSale) && parsedSale > 0 && parsedSale < numericPrice
+      ? parsedSale
+      : Number.isFinite(numericPrice) && numericPrice > 0
+        ? numericPrice
+        : 0;
+  const parsedCostPreview = costPriceInput.trim() === '' ? NaN : Number(costPriceInput);
+  const hasCostPreview =
+    effectivePreviewPrice > 0 &&
+    costPriceInput.trim() !== '' &&
+    Number.isFinite(parsedCostPreview) &&
+    parsedCostPreview >= 0;
+  const previewUnitProfit = hasCostPreview ? effectivePreviewPrice - parsedCostPreview : 0;
+  const previewMarginPct =
+    hasCostPreview && effectivePreviewPrice > 0
+      ? (previewUnitProfit / effectivePreviewPrice) * 100
+      : 0;
 
   const openCreate = () => {
     setEditing(null);
@@ -100,6 +134,8 @@ export function AdminProducts({
     setPriceInput('');
     setSalePriceInput('');
     setStockInput('10');
+    setCostPriceInput('');
+    setSupplierInput('');
     setImages([]);
     setNewImgUrl('');
     setTopNotes('');
@@ -112,6 +148,7 @@ export function AdminProducts({
   };
 
   const openEdit = (prod: Product) => {
+    const existingCost = costsMap[prod.id];
     setEditing(prod);
     setName(prod.name);
     setSku(prod.sku);
@@ -124,6 +161,8 @@ export function AdminProducts({
     setPriceInput(String(prod.price));
     setSalePriceInput(prod.salePrice !== null ? String(prod.salePrice) : '');
     setStockInput(String(prod.stock));
+    setCostPriceInput(existingCost ? String(existingCost.costPrice) : '');
+    setSupplierInput(existingCost?.supplier ?? '');
     setImages(prod.images ?? []);
     setNewImgUrl('');
     setTopNotes(prod.topNotes);
@@ -218,6 +257,17 @@ export function AdminProducts({
       return;
     }
 
+    let costNum = 0;
+    const hasCostInput = costPriceInput.trim() !== '';
+    if (hasCostInput) {
+      const parsedCost = Number(costPriceInput);
+      if (!Number.isFinite(parsedCost) || parsedCost < 0 || parsedCost > 100000000) {
+        setError('سعر التكلفة يجب أن يكون رقماً موجباً أو صفراً.');
+        return;
+      }
+      costNum = parsedCost;
+    }
+
     // If user typed a URL in the box and forgot to click "إضافة", include it automatically
     let finalImages = [...images];
     const pendingUrl = newImgUrl.trim();
@@ -271,7 +321,7 @@ export function AdminProducts({
         targetCategoryName = selectedCat.name;
       }
 
-      await saveProductAdmin(
+      const savedProductId = await saveProductAdmin(
         {
           name: trimmedName,
           sku: sku.trim(),
@@ -292,6 +342,27 @@ export function AdminProducts({
         },
         editing?.id
       );
+
+      const trimmedSupplier = supplierInput.trim();
+      const shouldSaveCost =
+        hasCostInput ||
+        Boolean(trimmedSupplier) ||
+        Boolean(editing && costsMap[editing.id]);
+
+      if (shouldSaveCost) {
+        await saveProductCostAdmin(savedProductId, costNum, trimmedSupplier);
+      }
+
+      if (!editing && Math.floor(stockNum) > 0 && user) {
+        await logInitialStockAdmin(
+          savedProductId,
+          trimmedName,
+          Math.floor(stockNum),
+          costNum,
+          user.uid
+        );
+      }
+
       await onRefresh();
       setModalOpen(false);
     } catch (err) {
@@ -642,10 +713,10 @@ export function AdminProducts({
                     inputMode="decimal"
                     step="0.01"
                     min="0.01"
-                    max="1000000"
+                    max="100000000"
                     value={priceInput}
                     onChange={(e) => setPriceInput(e.target.value)}
-                    placeholder="مثال: 350"
+                    placeholder="مثال: 75000"
                     className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm text-[#1A1917] tabular-nums"
                   />
                 </div>
@@ -664,7 +735,7 @@ export function AdminProducts({
                     inputMode="decimal"
                     step="0.01"
                     min="0.01"
-                    max="1000000"
+                    max="100000000"
                     value={salePriceInput}
                     onChange={(e) => setSalePriceInput(e.target.value)}
                     placeholder="اتركه فارغاً بدون خصم"
@@ -708,6 +779,57 @@ export function AdminProducts({
                     />
                     <span>مميز</span>
                   </label>
+                </div>
+              </div>
+
+              {/* Admin-only Private Wholesale Costing */}
+              <div className="p-4 bg-[#F8F7F4] border border-[#E4E0D8] space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <h4 className="text-xs font-semibold text-[#1A1917]">
+                    التكلفة والمورد (خاص بالإدارة — لا يظهر للعملاء)
+                  </h4>
+                  {hasCostPreview && (
+                    <span
+                      className={`text-xs font-medium tabular-nums ${
+                        previewUnitProfit >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                      }`}
+                    >
+                      ربح القطعة: {formatMoney(previewUnitProfit, currency)} (هامش{' '}
+                      {previewMarginPct.toFixed(1)}%)
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#423F39] mb-1.5">
+                      سعر التكلفة ({currency})
+                    </label>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      max="100000000"
+                      value={costPriceInput}
+                      onChange={(e) => setCostPriceInput(e.target.value)}
+                      placeholder="سعر الشراء بالجملة للقطعة"
+                      className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm text-[#1A1917] tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#423F39] mb-1.5">
+                      المورد (اختياري)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={supplierInput}
+                      onChange={(e) => setSupplierInput(e.target.value)}
+                      placeholder="اسم المورد أو المصنع"
+                      className="w-full h-10 px-3 bg-white border border-[#E4E0D8] text-sm text-[#1A1917]"
+                    />
+                  </div>
                 </div>
               </div>
 

@@ -121,9 +121,9 @@ export interface StoreSettings {
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   storeName: 'دار أثير',
-  currency: 'ر.س',
-  shippingFee: 25,
-  freeShippingThreshold: 450,
+  currency: 'د.ع',
+  shippingFee: 5000,
+  freeShippingThreshold: 100000,
   contactPhone: '',
   contactEmail: '',
   announcementText: '',
@@ -160,6 +160,7 @@ export interface Product {
   baseNotes: string;
   isFeatured: boolean;
   isActive: boolean;
+  lastOrderId?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -181,8 +182,88 @@ export interface Order {
   total: number;
   itemCount: number;
   adminNote: string;
+  stockDeducted?: boolean;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+export interface ProductCost {
+  productId: string;
+  costPrice: number;
+  supplier: string;
+  updatedAt?: Timestamp | null;
+}
+
+export type ExpenseCategory =
+  | 'inventory'
+  | 'marketing'
+  | 'shipping'
+  | 'packaging'
+  | 'rent'
+  | 'operations'
+  | 'other';
+
+export const EXPENSE_CATEGORIES: ExpenseCategory[] = [
+  'inventory',
+  'marketing',
+  'shipping',
+  'packaging',
+  'rent',
+  'operations',
+  'other',
+];
+
+export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
+  inventory: 'شراء بضاعة وتوريد',
+  marketing: 'إعلانات وتسويق',
+  shipping: 'شحن وتوصيل',
+  packaging: 'تغليف وعلب',
+  rent: 'إيجار ومستودع',
+  operations: 'تشغيل ومصاريف ثابتة',
+  other: 'مصاريف أخرى',
+};
+
+export interface Expense {
+  id: string;
+  title: string;
+  category: ExpenseCategory;
+  amount: number;
+  expenseDate: string; // YYYY-MM-DD
+  notes: string;
+  createdBy: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type InventoryMovementType = 'purchase' | 'sale' | 'return' | 'adjustment';
+
+export const INVENTORY_MOVEMENT_LABELS: Record<InventoryMovementType, string> = {
+  purchase: 'توريد وإضافة',
+  sale: 'بيع (طلب عميل)',
+  return: 'مرتجع / استعادة',
+  adjustment: 'جرد يدوي / تسوية',
+};
+
+export const INVENTORY_MOVEMENT_STYLES: Record<InventoryMovementType, string> = {
+  purchase: 'text-[#15803D] bg-[#15803D]/10',
+  sale: 'text-[#1D4ED8] bg-[#1D4ED8]/10',
+  return: 'text-[#7D632F] bg-[#9A7B3E]/12',
+  adjustment: 'text-[#423F39] bg-[#F1EFEA]',
+};
+
+export interface InventoryLog {
+  id: string;
+  productId: string;
+  productName: string;
+  type: InventoryMovementType;
+  quantityDelta: number;
+  previousStock: number;
+  newStock: number;
+  unitCost: number;
+  referenceId: string;
+  note: string;
+  createdBy: string;
+  createdAt?: Timestamp | null;
 }
 
 export interface OrderItem {

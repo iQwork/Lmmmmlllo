@@ -85,8 +85,8 @@ service cloud.firestore {
         ])
         && isBoundedString(data.storeName, 1, 80)
         && isBoundedString(data.currency, 1, 12)
-        && data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 10000
-        && data.freeShippingThreshold is number && data.freeShippingThreshold >= 0 && data.freeShippingThreshold <= 100000
+        && data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 1000000
+        && data.freeShippingThreshold is number && data.freeShippingThreshold >= 0 && data.freeShippingThreshold <= 100000000
         && isBoundedString(data.contactPhone, 0, 30)
         && isBoundedString(data.contactEmail, 0, 120)
         && isBoundedString(data.announcementText, 0, 160)
@@ -121,7 +121,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'name', 'sku', 'categoryId', 'categoryName', 'description', 'concentration',
           'volumeMl', 'price', 'salePrice', 'stock', 'images', 'topNotes',
-          'heartNotes', 'baseNotes', 'isFeatured', 'isActive', 'createdAt', 'updatedAt'
+          'heartNotes', 'baseNotes', 'isFeatured', 'isActive', 'lastOrderId', 'createdAt', 'updatedAt'
         ])
         && isBoundedString(data.name, 1, 100)
         && isBoundedString(data.sku, 0, 40)
@@ -133,7 +133,7 @@ service cloud.firestore {
           'دهن عود نقي', 'زيت عطري', 'معطر منزلي'
         ]
         && data.volumeMl is number && data.volumeMl >= 1 && data.volumeMl <= 5000
-        && data.price is number && data.price > 0 && data.price <= 1000000
+        && data.price is number && data.price > 0 && data.price <= 100000000
         && (data.salePrice == null || (data.salePrice is number && data.salePrice > 0 && data.salePrice < data.price))
         && data.stock is int && data.stock >= 0 && data.stock <= 100000
         && isValidImagesArray(data.images)
@@ -142,8 +142,62 @@ service cloud.firestore {
         && isBoundedString(data.baseNotes, 0, 200)
         && data.isFeatured is bool
         && data.isActive is bool
+        && (!('lastOrderId' in data) || isValidId(data.lastOrderId))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidProductCost(data, docId) {
+      return data.keys().hasAll(['productId', 'costPrice', 'supplier', 'updatedAt'])
+        && data.keys().hasOnly(['productId', 'costPrice', 'supplier', 'updatedAt'])
+        && isValidId(data.productId)
+        && data.productId == docId
+        && data.costPrice is number && data.costPrice >= 0 && data.costPrice <= 100000000
+        && isBoundedString(data.supplier, 0, 120)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll([
+          'title', 'category', 'amount', 'expenseDate', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'category', 'amount', 'expenseDate', 'notes', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isBoundedString(data.title, 1, 120)
+        && data.category in [
+          'inventory', 'marketing', 'shipping', 'packaging', 'rent', 'operations', 'other'
+        ]
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000000
+        && isBoundedString(data.expenseDate, 10, 10)
+        && data.expenseDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isBoundedString(data.notes, 0, 400)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryLog(data) {
+      return data.keys().hasAll([
+          'productId', 'productName', 'type', 'quantityDelta', 'previousStock',
+          'newStock', 'unitCost', 'referenceId', 'note', 'createdBy', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'productId', 'productName', 'type', 'quantityDelta', 'previousStock',
+          'newStock', 'unitCost', 'referenceId', 'note', 'createdBy', 'createdAt'
+        ])
+        && isValidId(data.productId)
+        && isBoundedString(data.productName, 1, 100)
+        && data.type in ['purchase', 'sale', 'return', 'adjustment']
+        && data.quantityDelta is int && data.quantityDelta >= -100000 && data.quantityDelta <= 100000
+        && data.previousStock is int && data.previousStock >= 0 && data.previousStock <= 100000
+        && data.newStock is int && data.newStock >= 0 && data.newStock <= 100000
+        && data.newStock == data.previousStock + data.quantityDelta
+        && data.unitCost is number && data.unitCost >= 0 && data.unitCost <= 100000000
+        && isBoundedString(data.referenceId, 0, 128)
+        && isBoundedString(data.note, 0, 300)
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
     }
 
     function isValidOrder(data) {
@@ -157,7 +211,7 @@ service cloud.firestore {
           'orderNumber', 'customerName', 'customerPhone', 'customerEmail', 'city',
           'address', 'postalCode', 'notes', 'paymentMethod', 'status',
           'subtotal', 'shippingFee', 'total', 'itemCount', 'adminNote',
-          'createdAt', 'updatedAt'
+          'stockDeducted', 'createdAt', 'updatedAt'
         ])
         && isBoundedString(data.orderNumber, 4, 32)
         && data.orderNumber.matches('^[A-Z0-9\\-]+$')
@@ -170,11 +224,12 @@ service cloud.firestore {
         && isBoundedString(data.notes, 0, 400)
         && data.paymentMethod in ['cod', 'bank_transfer']
         && data.status in ['new', 'processing', 'shipped', 'completed', 'cancelled']
-        && data.subtotal is number && data.subtotal > 0 && data.subtotal <= 10000000
-        && data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 10000
-        && data.total is number && data.total > 0 && data.total <= 10010000
+        && data.subtotal is number && data.subtotal > 0 && data.subtotal <= 1000000000
+        && data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 1000000
+        && data.total is number && data.total > 0 && data.total <= 1001000000
         && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 500
         && isBoundedString(data.adminNote, 0, 500)
+        && (!('stockDeducted' in data) || data.stockDeducted is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -190,9 +245,9 @@ service cloud.firestore {
         && isBoundedString(data.productName, 1, 100)
         && isValidImagePath(data.imageUrl)
         && data.volumeMl is number && data.volumeMl >= 1 && data.volumeMl <= 5000
-        && data.unitPrice is number && data.unitPrice > 0 && data.unitPrice <= 1000000
+        && data.unitPrice is number && data.unitPrice > 0 && data.unitPrice <= 100000000
         && data.quantity is int && data.quantity >= 1 && data.quantity <= 100
-        && data.lineTotal is number && data.lineTotal > 0 && data.lineTotal <= 100000000;
+        && data.lineTotal is number && data.lineTotal > 0 && data.lineTotal <= 10000000000;
     }
 
     function authoritativeProductPrice(prodData) {
@@ -291,17 +346,91 @@ service cloud.firestore {
         && isValidId(productId)
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'sku', 'categoryId', 'categoryName', 'description', 'concentration',
-          'volumeMl', 'price', 'salePrice', 'stock', 'images', 'topNotes',
-          'heartNotes', 'baseNotes', 'isFeatured', 'isActive', 'updatedAt'
-        ])
-        && isAdmin()
         && (
-          incoming().categoryId == existing().categoryId
-          || exists(/databases/$(database)/documents/categories/$(incoming().categoryId))
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'sku', 'categoryId', 'categoryName', 'description', 'concentration',
+              'volumeMl', 'price', 'salePrice', 'stock', 'images', 'topNotes',
+              'heartNotes', 'baseNotes', 'isFeatured', 'isActive', 'updatedAt'
+            ])
+            && (
+              incoming().categoryId == existing().categoryId
+              || exists(/databases/$(database)/documents/categories/$(incoming().categoryId))
+            )
+          )
+          || (
+            existing().isActive == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'lastOrderId', 'updatedAt'])
+            && incoming().stock is int
+            && incoming().stock >= 0
+            && incoming().stock < existing().stock
+            && existing().stock - incoming().stock <= 100
+            && 'lastOrderId' in incoming()
+            && isValidId(incoming().lastOrderId)
+            && existsAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId))
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.createdAt == request.time
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.status == 'new'
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)).data.stockDeducted == true
+            && existsAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)/items/$(productId))
+            && getAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId)/items/$(productId)).data.quantity
+              == existing().stock - incoming().stock
+          )
         );
       allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // /productCosts/{productId} — STRICTLY ADMIN ONLY (wholesale costs & suppliers)
+    match /productCosts/{productId} {
+      allow get: if isValidId(productId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(productId)
+        && isValidProductCost(incoming(), productId)
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidProductCost(incoming(), productId)
+        && isValidId(productId)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'costPrice', 'supplier', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // /expenses/{expenseId} — STRICTLY ADMIN ONLY
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(expenseId)
+        && isValidExpense(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isValidExpense(incoming())
+        && isValidId(expenseId)
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'category', 'amount', 'expenseDate', 'notes', 'updatedAt'
+        ])
+        && isAdmin();
+      allow delete: if isValidId(expenseId) && isAdmin();
+    }
+
+    // /inventoryLogs/{logId} — STRICTLY ADMIN ONLY, APPEND-ONLY AUDIT LEDGER
+    match /inventoryLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId)
+        && isValidInventoryLog(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if false;
+      allow delete: if false;
     }
 
     // /orders/{orderId}
@@ -312,6 +441,7 @@ service cloud.firestore {
         && isValidOrder(incoming())
         && incoming().status == 'new'
         && incoming().adminNote == ''
+        && incoming().stockDeducted == true
         && incoming().total == incoming().subtotal + incoming().shippingFee
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -327,7 +457,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'adminNote', 'updatedAt'
+          'status', 'adminNote', 'stockDeducted', 'updatedAt'
         ]);
       allow delete: if isValidId(orderId) && isAdmin();
 
@@ -338,15 +468,19 @@ service cloud.firestore {
         allow create: if isValidId(orderId)
           && isValidId(itemId)
           && isValidOrderItem(incoming())
+          && itemId == incoming().productId
           && incoming().lineTotal == incoming().unitPrice * incoming().quantity
           && existsAfter(/databases/$(database)/documents/orders/$(orderId))
           && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.status == 'new'
+          && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.stockDeducted == true
           && getAfter(/databases/$(database)/documents/orders/$(orderId)).data.createdAt == request.time
           && exists(/databases/$(database)/documents/products/$(incoming().productId))
           && get(/databases/$(database)/documents/products/$(incoming().productId)).data.isActive == true
           && incoming().unitPrice == authoritativeProductPrice(
             get(/databases/$(database)/documents/products/$(incoming().productId)).data
-          );
+          )
+          && getAfter(/databases/$(database)/documents/products/$(incoming().productId)).data.stock
+            == get(/databases/$(database)/documents/products/$(incoming().productId)).data.stock - incoming().quantity;
         allow update: if false;
         allow delete: if isValidId(orderId) && isValidId(itemId) && isAdmin();
       }

@@ -7,6 +7,7 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -17,10 +18,15 @@ import {
   type AdminUser,
   type CartItem,
   type Category,
+  type Expense,
+  type ExpenseCategory,
+  type InventoryLog,
+  type InventoryMovementType,
   type Order,
   type OrderItem,
   type OrderStatus,
   type Product,
+  type ProductCost,
   type StoreSettings,
   computeShippingFee,
   DEFAULT_STORE_SETTINGS,
@@ -32,8 +38,10 @@ import {
   adminUserSchema,
   categorySchema,
   checkoutSchema,
+  expenseSchema,
   makeOrderNumber,
   makeSafeDocId,
+  productCostSchema,
   productSchema,
   storeSettingsSchema,
 } from './validators';
@@ -132,91 +140,171 @@ export async function submitCustomerOrder(
     throw new Error('سلة المشتريات فارغة.');
   }
 
-  // Re-fetch authoritative product records and store settings before writing
-  const settings = await fetchStoreSettings().catch(() => currentSettings);
-  if (!settings.ordersOpen) {
-    throw new Error('استقبال الطلبات متوقف مؤقتاً في المتجر.');
-  }
-
-  const verifiedItems: Array<{
-    productId: string;
-    productName: string;
-    imageUrl: string;
-    volumeMl: number;
-    unitPrice: number;
-    quantity: number;
-    lineTotal: number;
-  }> = [];
-
-  for (const cartItem of cartItems) {
-    const prodSnap = await getDoc(doc(db, 'products', cartItem.productId));
-    if (!prodSnap.exists()) {
-      throw new Error(`المنتج "${cartItem.name}" لم يعد متوفراً.`);
-    }
-    const prod = prodSnap.data() as Omit<Product, 'id'>;
-    if (!prod.isActive) {
-      throw new Error(`المنتج "${prod.name}" غير متاح للطلب حالياً.`);
-    }
-    if (cartItem.quantity < 1 || !Number.isInteger(cartItem.quantity)) {
-      throw new Error(`كمية غير صالحة للمنتج "${prod.name}".`);
-    }
-    if (prod.stock > 0 && cartItem.quantity > prod.stock) {
-      throw new Error(`الكمية المتوفرة من "${prod.name}" هي ${prod.stock} فقط.`);
-    }
-    const unitPrice = roundMoney(getEffectivePrice(prod));
-    const lineTotal = roundMoney(unitPrice * cartItem.quantity);
-    verifiedItems.push({
-      productId: cartItem.productId,
-      productName: prod.name.slice(0, 100),
-      imageUrl: prod.images?.[0] ?? '',
-      volumeMl: prod.volumeMl,
-      unitPrice,
-      quantity: cartItem.quantity,
-      lineTotal,
-    });
-  }
-
-  const subtotal = roundMoney(verifiedItems.reduce((acc, item) => acc + item.lineTotal, 0));
-  const shippingFee = computeShippingFee(subtotal, settings);
-  const total = roundMoney(subtotal + shippingFee);
-  const itemCount = verifiedItems.reduce((acc, item) => acc + item.quantity, 0);
-
   const orderId = makeSafeDocId('ord');
   const orderNumber = makeOrderNumber();
 
+  // Deduplicate cart entries by productId so each order item maps cleanly to /items/{productId}
+  const groupedCartMap = new Map<string, CartItem>();
+  for (const item of cartItems) {
+    if (item.quantity < 1 || !Number.isInteger(item.quantity)) {
+      throw new Error(`كمية غير صالحة للمنتج "${item.name}".`);
+    }
+    const existing = groupedCartMap.get(item.productId);
+    if (existing) {
+      groupedCartMap.set(item.productId, {
+        ...existing,
+        quantity: existing.quantity + item.quantity,
+      });
+    } else {
+      groupedCartMap.set(item.productId, { ...item });
+    }
+  }
+  const groupedItems = Array.from(groupedCartMap.values());
+
   try {
-    const batch = writeBatch(db);
-    const orderRef = doc(db, 'orders', orderId);
+    const result = await runTransaction(db, async (transaction) => {
+      // Phase 1: All reads first (required by Firestore transactions)
+      const settingsSnap = await transaction.get(doc(db, 'settings', 'store'));
+      const settings: StoreSettings = settingsSnap.exists()
+        ? {
+            storeName: (settingsSnap.data() as Partial<StoreSettings>).storeName ?? currentSettings.storeName,
+            currency: (settingsSnap.data() as Partial<StoreSettings>).currency ?? currentSettings.currency,
+            shippingFee:
+              typeof (settingsSnap.data() as Partial<StoreSettings>).shippingFee === 'number'
+                ? (settingsSnap.data() as Partial<StoreSettings>).shippingFee!
+                : currentSettings.shippingFee,
+            freeShippingThreshold:
+              typeof (settingsSnap.data() as Partial<StoreSettings>).freeShippingThreshold === 'number'
+                ? (settingsSnap.data() as Partial<StoreSettings>).freeShippingThreshold!
+                : currentSettings.freeShippingThreshold,
+            contactPhone: (settingsSnap.data() as Partial<StoreSettings>).contactPhone ?? '',
+            contactEmail: (settingsSnap.data() as Partial<StoreSettings>).contactEmail ?? '',
+            announcementText: (settingsSnap.data() as Partial<StoreSettings>).announcementText ?? '',
+            ordersOpen:
+              typeof (settingsSnap.data() as Partial<StoreSettings>).ordersOpen === 'boolean'
+                ? (settingsSnap.data() as Partial<StoreSettings>).ordersOpen!
+                : true,
+          }
+        : currentSettings;
 
-    batch.set(orderRef, {
-      orderNumber,
-      customerName: parsed.customerName,
-      customerPhone: parsed.customerPhone,
-      customerEmail: parsed.customerEmail,
-      city: parsed.city,
-      address: parsed.address,
-      postalCode: parsed.postalCode,
-      notes: parsed.notes,
-      paymentMethod: parsed.paymentMethod,
-      status: 'new',
-      subtotal,
-      shippingFee,
-      total,
-      itemCount,
-      adminNote: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+      if (!settings.ordersOpen) {
+        throw new Error('استقبال الطلبات متوقف مؤقتاً في المتجر.');
+      }
+
+      const productSnaps = await Promise.all(
+        groupedItems.map((ci) => transaction.get(doc(db, 'products', ci.productId)))
+      );
+
+      // Phase 2: Authoritative validation against live server stock and prices
+      const verifiedItems: Array<{
+        productId: string;
+        productName: string;
+        imageUrl: string;
+        volumeMl: number;
+        unitPrice: number;
+        quantity: number;
+        lineTotal: number;
+        newStock: number;
+      }> = [];
+
+      for (let i = 0; i < groupedItems.length; i++) {
+        const cartItem = groupedItems[i];
+        const prodSnap = productSnaps[i];
+        if (!prodSnap.exists()) {
+          throw new Error(`المنتج "${cartItem.name}" لم يعد متوفراً.`);
+        }
+        const prod = prodSnap.data() as Omit<Product, 'id'>;
+        if (!prod.isActive) {
+          throw new Error(`المنتج "${prod.name}" غير متاح للطلب حالياً.`);
+        }
+        const currentStock = Math.max(0, Math.floor(prod.stock));
+        if (currentStock <= 0) {
+          throw new Error(`عذراً، "${prod.name}" نفد من المخزون حالياً.`);
+        }
+        if (cartItem.quantity > currentStock) {
+          throw new Error(`الكمية المتوفرة من "${prod.name}" هي ${currentStock} فقط.`);
+        }
+        if (cartItem.quantity > 100) {
+          throw new Error(`الحد الأقصى لطلب "${prod.name}" هو 100 قطعة في الطلب الواحد.`);
+        }
+
+        const unitPrice = roundMoney(getEffectivePrice(prod));
+        const lineTotal = roundMoney(unitPrice * cartItem.quantity);
+        verifiedItems.push({
+          productId: cartItem.productId,
+          productName: prod.name.slice(0, 100),
+          imageUrl: prod.images?.[0] ?? '',
+          volumeMl: prod.volumeMl,
+          unitPrice,
+          quantity: cartItem.quantity,
+          lineTotal,
+          newStock: currentStock - cartItem.quantity,
+        });
+      }
+
+      const subtotal = roundMoney(verifiedItems.reduce((acc, item) => acc + item.lineTotal, 0));
+      const shippingFee = computeShippingFee(subtotal, settings);
+      const total = roundMoney(subtotal + shippingFee);
+      const itemCount = verifiedItems.reduce((acc, item) => acc + item.quantity, 0);
+
+      // Phase 3: Atomic writes (order + items keyed by productId + exact stock decrement)
+      const orderRef = doc(db, 'orders', orderId);
+      transaction.set(orderRef, {
+        orderNumber,
+        customerName: parsed.customerName,
+        customerPhone: parsed.customerPhone,
+        customerEmail: parsed.customerEmail,
+        city: parsed.city,
+        address: parsed.address,
+        postalCode: parsed.postalCode,
+        notes: parsed.notes,
+        paymentMethod: parsed.paymentMethod,
+        status: 'new',
+        subtotal,
+        shippingFee,
+        total,
+        itemCount,
+        adminNote: '',
+        stockDeducted: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      for (const item of verifiedItems) {
+        const itemRef = doc(db, 'orders', orderId, 'items', item.productId);
+        transaction.set(itemRef, {
+          productId: item.productId,
+          productName: item.productName,
+          imageUrl: item.imageUrl,
+          volumeMl: item.volumeMl,
+          unitPrice: item.unitPrice,
+          quantity: item.quantity,
+          lineTotal: item.lineTotal,
+        });
+        transaction.update(doc(db, 'products', item.productId), {
+          stock: item.newStock,
+          lastOrderId: orderId,
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      return { orderId, orderNumber, total, shippingFee, subtotal };
     });
 
-    verifiedItems.forEach((item, idx) => {
-      const itemId = `item_${idx + 1}_${makeSafeDocId('l').slice(-6)}`;
-      const itemRef = doc(db, 'orders', orderId, 'items', itemId);
-      batch.set(itemRef, item);
-    });
-
-    await batch.commit();
-    return { orderId, orderNumber, total, shippingFee, subtotal };
+    return result;
   } catch (error) {
+    // Re-throw clear Arabic business validation errors without wrapping as Firestore JSON
+    if (
+      error instanceof Error &&
+      (error.message.includes('المخزون') ||
+        error.message.includes('الكمية') ||
+        error.message.includes('متوقف') ||
+        error.message.includes('متاح') ||
+        error.message.includes('متوفراً') ||
+        error.message.includes('الحد الأقصى'))
+    ) {
+      throw error;
+    }
     handleFirestoreError(error, OperationType.CREATE, `orders/${orderId}`);
   }
 }
@@ -510,3 +598,315 @@ export async function removeAdminRecord(uid: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// ------------------------------------------------------------------
+// Admin Accounting: Product Costs, Expenses & Inventory Ledger
+// ------------------------------------------------------------------
+
+export async function fetchAllProductCostsAdmin(): Promise<ProductCost[]> {
+  const path = 'productCosts';
+  try {
+    const q = query(collection(db, path), limit(500));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as ProductCost);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveProductCostAdmin(
+  productId: string,
+  costPrice: number,
+  supplier: string
+): Promise<void> {
+  const parsed = productCostSchema.parse({
+    productId,
+    costPrice: roundMoney(costPrice),
+    supplier: supplier.trim(),
+  });
+  const path = `productCosts/${parsed.productId}`;
+  try {
+    await setDoc(doc(db, 'productCosts', parsed.productId), {
+      productId: parsed.productId,
+      costPrice: parsed.costPrice,
+      supplier: parsed.supplier,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchAllExpensesAdmin(): Promise<Expense[]> {
+  const path = 'expenses';
+  try {
+    const q = query(collection(db, path), orderBy('expenseDate', 'desc'), limit(500));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Expense, 'id'>) }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveExpenseAdmin(
+  input: {
+    title: string;
+    category: ExpenseCategory;
+    amount: number;
+    expenseDate: string;
+    notes: string;
+  },
+  adminUid: string,
+  existingId?: string
+): Promise<string> {
+  const parsed = expenseSchema.parse({
+    ...input,
+    amount: roundMoney(input.amount),
+  });
+  const expenseId = existingId || makeSafeDocId('exp');
+  const path = `expenses/${expenseId}`;
+  try {
+    if (existingId) {
+      await updateDoc(doc(db, 'expenses', expenseId), {
+        title: parsed.title,
+        category: parsed.category,
+        amount: parsed.amount,
+        expenseDate: parsed.expenseDate,
+        notes: parsed.notes,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, 'expenses', expenseId), {
+        title: parsed.title,
+        category: parsed.category,
+        amount: parsed.amount,
+        expenseDate: parsed.expenseDate,
+        notes: parsed.notes,
+        createdBy: adminUid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return expenseId;
+  } catch (error) {
+    handleFirestoreError(error, existingId ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteExpenseAdmin(expenseId: string): Promise<void> {
+  const path = `expenses/${expenseId}`;
+  try {
+    await deleteDoc(doc(db, 'expenses', expenseId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchInventoryLogsAdmin(): Promise<InventoryLog[]> {
+  const path = 'inventoryLogs';
+  try {
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(250));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InventoryLog, 'id'>) }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function logInitialStockAdmin(
+  productId: string,
+  productName: string,
+  stock: number,
+  unitCost: number,
+  adminUid: string
+): Promise<void> {
+  const cleanStock = Math.max(0, Math.floor(stock));
+  if (cleanStock === 0) return;
+  const logId = makeSafeDocId('inv');
+  const path = `inventoryLogs/${logId}`;
+  try {
+    await setDoc(doc(db, 'inventoryLogs', logId), {
+      productId,
+      productName: productName.slice(0, 100),
+      type: 'purchase',
+      quantityDelta: cleanStock,
+      previousStock: 0,
+      newStock: cleanStock,
+      unitCost: roundMoney(Math.max(0, unitCost)),
+      referenceId: productId,
+      note: 'رصيد افتتاحي عند إضافة المنتج',
+      createdBy: adminUid,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function adjustProductStockAtomic(params: {
+  product: Product;
+  newStock: number;
+  type: InventoryMovementType;
+  unitCost: number;
+  note: string;
+  adminUid: string;
+  referenceId?: string;
+}): Promise<void> {
+  const { product, type, unitCost, note, adminUid, referenceId = '' } = params;
+  const targetStock = Math.max(0, Math.min(100000, Math.floor(params.newStock)));
+  const previousStock = Math.max(0, Math.floor(product.stock));
+  const quantityDelta = targetStock - previousStock;
+  if (quantityDelta === 0) return;
+
+  const logId = makeSafeDocId('inv');
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'products', product.id), {
+      stock: targetStock,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'inventoryLogs', logId), {
+      productId: product.id,
+      productName: product.name.slice(0, 100),
+      type,
+      quantityDelta,
+      previousStock,
+      newStock: targetStock,
+      unitCost: roundMoney(Math.max(0, unitCost)),
+      referenceId: referenceId.slice(0, 128),
+      note: note.trim().slice(0, 300),
+      createdBy: adminUid,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `products/${product.id}`);
+  }
+}
+
+export async function updateOrderWithInventorySync(params: {
+  order: Order;
+  items: OrderItem[];
+  nextStatus: OrderStatus;
+  adminNote: string;
+  syncInventory: boolean;
+  adminUid: string;
+  productCostsMap: Record<string, number>;
+}): Promise<{ nextStockDeducted: boolean; stockChangedCount: number }> {
+  const { order, items, nextStatus, adminNote, syncInventory, adminUid, productCostsMap } = params;
+  const alreadyDeducted = Boolean(order.stockDeducted);
+  const shouldBeDeducted =
+    nextStatus === 'processing' || nextStatus === 'shipped' || nextStatus === 'completed';
+  const shouldRestore = nextStatus === 'cancelled';
+
+  let nextStockDeducted = alreadyDeducted;
+  let stockChangedCount = 0;
+
+  try {
+    const batch = writeBatch(db);
+
+    if (syncInventory && items.length > 0) {
+      if (!alreadyDeducted && shouldBeDeducted) {
+        // Deduct exact order item quantities from real product docs
+        for (const item of items) {
+          const prodRef = doc(db, 'products', item.productId);
+          const prodSnap = await getDoc(prodRef);
+          if (!prodSnap.exists()) continue;
+          const prodData = prodSnap.data() as Omit<Product, 'id'>;
+          const prevStock = Math.max(0, Math.floor(prodData.stock));
+          const delta = -Math.min(prevStock, Math.max(1, Math.floor(item.quantity)));
+          const newStock = prevStock + delta;
+          const unitCost = roundMoney(Math.max(0, productCostsMap[item.productId] ?? 0));
+
+          if (delta !== 0) {
+            batch.update(prodRef, {
+              stock: newStock,
+              updatedAt: serverTimestamp(),
+            });
+            const logRef = doc(db, 'inventoryLogs', makeSafeDocId('inv'));
+            batch.set(logRef, {
+              productId: item.productId,
+              productName: item.productName.slice(0, 100),
+              type: 'sale',
+              quantityDelta: delta,
+              previousStock: prevStock,
+              newStock,
+              unitCost,
+              referenceId: order.orderNumber,
+              note: `خصم تلقائي للطلب ${order.orderNumber}`,
+              createdBy: adminUid,
+              createdAt: serverTimestamp(),
+            });
+            stockChangedCount += 1;
+          }
+        }
+        nextStockDeducted = true;
+      } else if (alreadyDeducted && shouldRestore) {
+        // Restore quantities on order cancellation
+        for (const item of items) {
+          const prodRef = doc(db, 'products', item.productId);
+          const prodSnap = await getDoc(prodRef);
+          if (!prodSnap.exists()) continue;
+          const prodData = prodSnap.data() as Omit<Product, 'id'>;
+          const prevStock = Math.max(0, Math.floor(prodData.stock));
+          const delta = Math.max(1, Math.floor(item.quantity));
+          const newStock = Math.min(100000, prevStock + delta);
+          const unitCost = roundMoney(Math.max(0, productCostsMap[item.productId] ?? 0));
+
+          batch.update(prodRef, {
+            stock: newStock,
+            updatedAt: serverTimestamp(),
+          });
+          const logRef = doc(db, 'inventoryLogs', makeSafeDocId('inv'));
+          batch.set(logRef, {
+            productId: item.productId,
+            productName: item.productName.slice(0, 100),
+            type: 'return',
+            quantityDelta: newStock - prevStock,
+            previousStock: prevStock,
+            newStock,
+            unitCost,
+            referenceId: order.orderNumber,
+            note: `استعادة مخزون عند إلغاء الطلب ${order.orderNumber}`,
+            createdBy: adminUid,
+            createdAt: serverTimestamp(),
+          });
+          stockChangedCount += 1;
+        }
+        nextStockDeducted = false;
+      }
+    }
+
+    batch.update(doc(db, 'orders', order.id), {
+      status: nextStatus,
+      adminNote: adminNote.trim().slice(0, 500),
+      stockDeducted: nextStockDeducted,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    return { nextStockDeducted, stockChangedCount };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
+  }
+}
+
+export async function fetchOrderItemsMapAdmin(
+  orderIds: string[]
+): Promise<Record<string, OrderItem[]>> {
+  const result: Record<string, OrderItem[]> = {};
+  const chunkSize = 10;
+  for (let i = 0; i < orderIds.length; i += chunkSize) {
+    const chunk = orderIds.slice(i, i + chunkSize);
+    const settled = await Promise.allSettled(
+      chunk.map(async (id) => ({ id, items: await fetchOrderItemsAdmin(id) }))
+    );
+    settled.forEach((entry) => {
+      if (entry.status === 'fulfilled') {
+        result[entry.value.id] = entry.value.items;
+      }
+    });
+  }
+  return result;
+}
+

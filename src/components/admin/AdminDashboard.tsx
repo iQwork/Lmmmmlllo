@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Calculator,
   FolderTree,
   Images,
   LayoutDashboard,
@@ -16,6 +17,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   fetchAllCategoriesAdmin,
   fetchAllOrdersAdmin,
+  fetchAllProductCostsAdmin,
   fetchAllProductsAdmin,
   fetchStoreSettings,
 } from '../../lib/firestoreService';
@@ -24,9 +26,11 @@ import {
   type Category,
   type Order,
   type Product,
+  type ProductCost,
   type StoreSettings,
   DEFAULT_STORE_SETTINGS,
 } from '../../types/store';
+import { AdminAccounting } from './AdminAccounting';
 import { AdminCategories } from './AdminCategories';
 import { AdminGate } from './AdminGate';
 import { AdminImages } from './AdminImages';
@@ -35,7 +39,7 @@ import { AdminOverview } from './AdminOverview';
 import { AdminProducts } from './AdminProducts';
 import { AdminSettings } from './AdminSettings';
 
-type AdminTab = 'overview' | 'products' | 'images' | 'categories' | 'orders' | 'settings';
+type AdminTab = 'overview' | 'accounting' | 'products' | 'images' | 'categories' | 'orders' | 'settings';
 
 interface AdminDashboardProps {
   onBackToStore: () => void;
@@ -43,10 +47,11 @@ interface AdminDashboardProps {
 
 const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
+  { id: 'accounting', label: 'المحاسبة والمبيعات', icon: Calculator },
+  { id: 'orders', label: 'الطلبات', icon: ShoppingBag },
   { id: 'products', label: 'المنتجات', icon: Package },
   { id: 'images', label: 'إدارة الصور', icon: Images },
   { id: 'categories', label: 'التصنيفات', icon: FolderTree },
-  { id: 'orders', label: 'الطلبات', icon: ShoppingBag },
   { id: 'settings', label: 'الإعدادات والصلاحيات', icon: Settings },
 ];
 
@@ -59,6 +64,7 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [categories, setCategories] = useState<Category[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [productCosts, setProductCosts] = useState<ProductCost[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -68,19 +74,21 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
     setLoadingData(true);
     setLoadError(null);
     try {
-      const [sRes, cRes, pRes, oRes] = await Promise.allSettled([
+      const [sRes, cRes, pRes, oRes, pcRes] = await Promise.allSettled([
         fetchStoreSettings(),
         fetchAllCategoriesAdmin(),
         fetchAllProductsAdmin(),
         fetchAllOrdersAdmin(),
+        fetchAllProductCostsAdmin(),
       ]);
 
       if (sRes.status === 'fulfilled') setSettings(sRes.value);
       if (cRes.status === 'fulfilled') setCategories(cRes.value);
       if (pRes.status === 'fulfilled') setProducts(pRes.value);
       if (oRes.status === 'fulfilled') setOrders(oRes.value);
+      if (pcRes.status === 'fulfilled') setProductCosts(pcRes.value);
 
-      const firstErr = [cRes, pRes, oRes, sRes].find((r) => r.status === 'rejected');
+      const firstErr = [cRes, pRes, oRes, pcRes, sRes].find((r) => r.status === 'rejected');
       if (firstErr && firstErr.status === 'rejected') {
         setLoadError(
           formatAdminError(
@@ -107,9 +115,9 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
   const activeNavLabel = NAV_ITEMS.find((i) => i.id === tab)?.label ?? '';
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#F8F7F4] text-[#1A1917] flex">
+    <div dir="rtl" className="min-h-screen bg-[#F8F7F4] print:bg-white text-[#1A1917] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 bg-[#121211] text-[#F8F7F4] flex-col border-l border-[#242320]">
+      <aside className="hidden lg:flex print:hidden w-64 shrink-0 bg-[#121211] text-[#F8F7F4] flex-col border-l border-[#242320]">
         <div className="h-16 px-6 flex items-center justify-between border-b border-white/10">
           <span className="font-display text-2xl font-bold text-white">{settings.storeName}</span>
         </div>
@@ -171,7 +179,7 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex bg-black/50"
+          className="fixed inset-0 z-50 lg:hidden print:hidden flex bg-black/50"
           onClick={() => setSidebarOpen(false)}
         >
           <aside
@@ -233,7 +241,7 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-16 bg-white border-b border-[#E4E0D8] px-5 sm:px-8 flex items-center justify-between sticky top-0 z-30">
+        <header className="h-16 bg-white border-b border-[#E4E0D8] px-5 sm:px-8 flex items-center justify-between sticky top-0 z-30 print:hidden">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -261,9 +269,9 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
           </button>
         </header>
 
-        <main className="flex-1 p-5 sm:p-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 p-5 sm:p-8 max-w-7xl w-full mx-auto print:p-0 print:max-w-none">
           {loadError && (
-            <div className="mb-6 p-4 bg-[#FEF2F2] border border-[#FECACA] text-sm text-[#991B1B]">
+            <div className="mb-6 p-4 bg-[#FEF2F2] border border-[#FECACA] text-sm text-[#991B1B] print:hidden">
               {loadError}
             </div>
           )}
@@ -281,10 +289,20 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
               currency={settings.currency}
               onNavigateTab={(t) => setTab(t)}
             />
+          ) : tab === 'accounting' ? (
+            <AdminAccounting
+              products={products}
+              orders={orders}
+              productCosts={productCosts}
+              currency={settings.currency}
+              storeName={settings.storeName}
+              onRefreshCore={loadAll}
+            />
           ) : tab === 'products' ? (
             <AdminProducts
               products={products}
               categories={categories}
+              productCosts={productCosts}
               currency={settings.currency}
               onRefresh={loadAll}
               onGoToCategories={() => setTab('categories')}
@@ -294,7 +312,12 @@ export function AdminDashboard({ onBackToStore }: AdminDashboardProps) {
           ) : tab === 'categories' ? (
             <AdminCategories categories={categories} onRefresh={loadAll} />
           ) : tab === 'orders' ? (
-            <AdminOrders orders={orders} currency={settings.currency} onRefresh={loadAll} />
+            <AdminOrders
+              orders={orders}
+              productCosts={productCosts}
+              currency={settings.currency}
+              onRefresh={loadAll}
+            />
           ) : (
             <AdminSettings settings={settings} onRefreshSettings={loadAll} />
           )}

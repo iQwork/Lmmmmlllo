@@ -1,14 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { Eye, Search, Trash2, X } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import {
   deleteOrderAdmin,
   fetchOrderItemsAdmin,
-  updateOrderAdmin,
+  updateOrderWithInventorySync,
 } from '../../lib/firestoreService';
+import { formatAdminError } from '../../lib/validators';
 import {
   type Order,
   type OrderItem,
   type OrderStatus,
+  type ProductCost,
   ORDER_STATUS_LABELS,
   ORDER_STATUS_STYLES,
   PAYMENT_METHOD_LABELS,
@@ -20,13 +23,15 @@ import { SafeImage } from '../SafeImage';
 
 interface AdminOrdersProps {
   orders: Order[];
+  productCosts: ProductCost[];
   currency: string;
   onRefresh: () => Promise<void>;
 }
 
 const ALL_STATUSES: OrderStatus[] = ['new', 'processing', 'shipped', 'completed', 'cancelled'];
 
-export function AdminOrders({ orders, currency, onRefresh }: AdminOrdersProps) {
+export function AdminOrders({ orders, productCosts, currency, onRefresh }: AdminOrdersProps) {
+  const { user } = useAuth();
   const [statusFilter, setStatusFilter] = useState<'all' | OrderStatus>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -36,12 +41,21 @@ export function AdminOrders({ orders, currency, onRefresh }: AdminOrdersProps) {
 
   const [editStatus, setEditStatus] = useState<OrderStatus>('new');
   const [editNote, setEditNote] = useState('');
+  const [syncInventory, setSyncInventory] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const productCostsMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    productCosts.forEach((c) => {
+      map[c.productId] = c.costPrice;
+    });
+    return map;
+  }, [productCosts]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -59,15 +73,16 @@ export function AdminOrders({ orders, currency, onRefresh }: AdminOrdersProps) {
     setActiveOrder(order);
     setEditStatus(order.status);
     setEditNote(order.adminNote ?? '');
+    setSyncInventory(true);
     setError(null);
     setSuccess(null);
     setLoadingItems(true);
     try {
       const items = await fetchOrderItemsAdmin(order.id);
       setOrderItems(items);
-    } catch {
+    } catch (err) {
       setOrderItems([]);
-      setError('تعذر جلب تفاصيل المنتجات لهذا الطلب.');
+      setError(formatAdminError(err, 'تعذر جلب تفاصيل المنتجات لهذا الطلب.'));
     } finally {
       setLoadingItems(false);
     }
@@ -75,17 +90,38 @@ export function AdminOrders({ orders, currency, onRefresh }: AdminOrdersProps) {
 
   const handleSaveOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeOrder) return;
+    if (!activeOrder || !user) return;
     setSaving(true);
     setError(null);
     setSuccess(null);
     try {
-      await updateOrderAdmin(activeOrder.id, editStatus, editNote);
+      const result = await updateOrderWithInventorySync({
+        order: activeOrder,
+        items: orderItems,
+        nextStatus: editStatus,
+        adminNote: editNote,
+        syncInventory,
+        adminUid: user.uid,
+        productCostsMap,
+      });
       await onRefresh();
-      setActiveOrder({ ...activeOrder, status: editStatus, adminNote: editNote.trim() });
-      setSuccess('تم تحديث حالة الطلب بنجاح.');
-    } catch {
-      setError('تعذر تحديث الطلب. يرجى التحقق من صلاحيات المدير.');
+      setActiveOrder({
+        ...activeOrder,
+        status: editStatus,
+        adminNote: editNote.trim(),
+        stockDeducted: result.nextStockDeducted,
+      });
+
+      if (result.stockChangedCount > 0) {
+        const actionWord = result.nextStockDeducted ? 'خصم' : 'استعادة';
+        setSuccess(
+          `تم تحديث حالة الطلب بنجاح وتم ${actionWord} المخزون لـ ${result.stockChangedCount} صنف في دفتر الجرد.`
+        );
+      } else {
+        setSuccess('تم تحديث حالة الطلب بنجاح.');
+      }
+    } catch (err) {
+      setError(formatAdminError(err, 'تعذر تحديث الطلب. يرجى التحقق من صلاحيات المدير وقواعد الأمان.'));
     } finally {
       setSaving(false);
     }
@@ -175,6 +211,7 @@ export function AdminOrders({ orders, currency, onRefresh }: AdminOrdersProps) {
                 <th className="py-3 px-4 font-medium">المدينة</th>
                 <th className="py-3 px-4 font-medium">التاريخ</th>
                 <th className="py-3 px-4 font-medium">الحالة</th>
+                <th className="py-3 px-4 font-medium">المخزون</th>
                 <th className="py-3 px-4 font-medium">الإجمالي</th>
                 <th className="py-3 px-4 font-medium text-left">إجراءات</th>
               </tr>
@@ -201,6 +238,13 @@ export function AdminOrders({ orders, currency, onRefresh }: AdminOrdersProps) {
                     >
                       {ORDER_STATUS_LABELS[order.status]}
                     </span>
+                  </td>
+                  <td className="py-3 px-4 text-xs whitespace-nowrap">
+                    {order.stockDeducted ? (
+                      <span className="text-[#15803D] font-medium">مخصوم</span>
+                    ) : (
+                      <span className="text-[#615D55]">غير مخصوم</span>
+                    )}
                   </td>
                   <td className="py-3 px-4 tabular-nums font-semibold">
                     {formatMoney(order.total, currency)}
@@ -243,10 +287,17 @@ export function AdminOrders({ orders, currency, onRefresh }: AdminOrdersProps) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="h-14 px-6 border-b border-[#E4E0D8] flex items-center justify-between sticky top-0 bg-white z-10">
-              <div>
+              <div className="flex items-center gap-3">
                 <h3 className="text-base font-semibold text-[#1A1917] font-mono">
                   {activeOrder.orderNumber}
                 </h3>
+                <span
+                  className={`text-[11px] font-medium ${
+                    activeOrder.stockDeducted ? 'text-[#15803D]' : 'text-[#615D55]'
+                  }`}
+                >
+                  {activeOrder.stockDeducted ? 'تم خصم المخزون' : 'لم يُخصم المخزون'}
+                </span>
               </div>
               <button
                 type="button"
@@ -394,6 +445,42 @@ export function AdminOrders({ orders, currency, onRefresh }: AdminOrdersProps) {
                   </select>
                 </div>
 
+                {!activeOrder.stockDeducted &&
+                  (editStatus === 'processing' ||
+                    editStatus === 'shipped' ||
+                    editStatus === 'completed') && (
+                    <label className="flex items-start gap-2.5 p-3 bg-[#F8F7F4] border border-[#E4E0D8] text-xs text-[#1A1917] leading-relaxed cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={syncInventory}
+                        onChange={(e) => setSyncInventory(e.target.checked)}
+                        className="w-4 h-4 mt-0.5 accent-[#121211] shrink-0"
+                      />
+                      <span>
+                        خصم الكميات تلقائياً من المخزون وتسجيل الحركة في الدفتر
+                        {loadingItems
+                          ? ' (جاري تحميل الأصناف...)'
+                          : orderItems.length === 0
+                            ? ' (تنبيه: لم يتم العثور على أصناف لهذا الطلب)'
+                            : ''}
+                      </span>
+                    </label>
+                  )}
+
+                {Boolean(activeOrder.stockDeducted) && editStatus === 'cancelled' && (
+                  <label className="flex items-start gap-2.5 p-3 bg-[#F8F7F4] border border-[#E4E0D8] text-xs text-[#1A1917] leading-relaxed cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={syncInventory}
+                      onChange={(e) => setSyncInventory(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 accent-[#121211] shrink-0"
+                    />
+                    <span>
+                      استعادة الكميات تلقائياً إلى المخزون وتسجيل مرتجع
+                    </span>
+                  </label>
+                )}
+
                 <div>
                   <label className="block text-xs text-[#423F39] mb-1.5">
                     ملاحظة إدارية داخلية (لا تظهر للعميل)
@@ -410,7 +497,7 @@ export function AdminOrders({ orders, currency, onRefresh }: AdminOrdersProps) {
 
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || loadingItems}
                   className="w-full h-10 bg-[#121211] text-white text-sm font-medium hover:bg-[#2A2825] disabled:opacity-50"
                 >
                   {saving ? 'جاري التحديث...' : 'حفظ التغييرات'}
